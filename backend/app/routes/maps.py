@@ -15,6 +15,7 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Query,
     UploadFile,
 )
 from fastapi.responses import FileResponse, JSONResponse
@@ -325,6 +326,34 @@ async def rename_folder(
     return {"message": "Folder renamed successfully"}
 
 
+_FOLDER_UNSPECIFIED = object()
+
+
+def _map_key(folder: str | None, name: str) -> str:
+    """Stable folder+name identity matching the frontend mapKey helper."""
+    cleaned = (folder or "").replace("\\", "/").strip("/")
+    return f"{cleaned}/{name}" if cleaned else name
+
+
+def _normalize_folder_query(folder: str | None) -> str | None | object:
+    """
+    Interpret optional folder query.
+
+    Returns a sentinel when the query was omitted (legacy name-only lookup).
+    Empty string means root (folder is None).
+    """
+    if folder is None:
+        return _FOLDER_UNSPECIFIED
+    cleaned = folder.replace("\\", "/").strip("/")
+    return cleaned or None
+
+
+def _folders_equal(a: str | None, b: str | None) -> bool:
+    na = (a or "").replace("\\", "/").strip("/") or None
+    nb = (b or "").replace("\\", "/").strip("/") or None
+    return na == nb
+
+
 def _map_rel_path(folder: str | None, filename: str) -> str:
     if folder:
         return f"{folder.replace(chr(92), '/').strip('/')}/{filename}"
@@ -504,13 +533,34 @@ async def get_map(path: str) -> FileResponse:
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
-def find_map_in_structure(file_name: str) -> dict[str, Any]:
-    """Find a map in the folder structure and return its data."""
+def find_map_in_structure(
+    file_name: str,
+    folder: str | None | object = _FOLDER_UNSPECIFIED,
+) -> dict[str, Any]:
+    """Find a map by name, optionally scoped to a folder (None = root)."""
     maps = get_maps_in_structure()
-    map_data = next((m for m in maps if m["name"] == file_name), None)
+    if folder is _FOLDER_UNSPECIFIED:
+        map_data = next((m for m in maps if m["name"] == file_name), None)
+    else:
+        folder_val = folder if isinstance(folder, str) else None
+        map_data = next(
+            (
+                m
+                for m in maps
+                if m["name"] == file_name and _folders_equal(m.get("folder"), folder_val)
+            ),
+            None,
+        )
 
     if not map_data:
-        raise HTTPException(status_code=404, detail=f"Map '{file_name}' not found")
+        loc = (
+            "library"
+            if folder is _FOLDER_UNSPECIFIED
+            else f"folder '{folder or 'root'}'"
+        )
+        raise HTTPException(
+            status_code=404, detail=f"Map '{file_name}' not found in {loc}"
+        )
 
     return map_data
 
@@ -530,9 +580,15 @@ def get_map_paths(file_name: str, map_data: dict[str, Any]) -> tuple[str, str]:
     return folder_path, file_path
 
 
-def update_scenes_for_renamed_map(file_name: str, new_name: str) -> int:
-    """Update all scenes that reference the renamed map and return count of updated scenes."""
+def update_scenes_for_renamed_map(
+    file_name: str,
+    new_name: str,
+    folder: str | None = None,
+) -> int:
+    """Update scene refs matching name+folder; rewrite activeMapId via map keys."""
     scenes_updated = 0
+    old_key = _map_key(folder, file_name)
+    new_key = _map_key(folder, new_name)
 
     for scene_path in _walk_scene_json_files():
         try:
@@ -543,12 +599,18 @@ def update_scenes_for_renamed_map(file_name: str, new_name: str) -> int:
 
             if "maps" in scene_data and isinstance(scene_data["maps"], list):
                 for i, map_ref in enumerate(scene_data["maps"]):
-                    if isinstance(map_ref, dict) and map_ref.get("name") == file_name:
-                        scene_data["maps"][i]["name"] = new_name
-                        map_refs_updated = True
+                    if not isinstance(map_ref, dict):
+                        continue
+                    if map_ref.get("name") != file_name:
+                        continue
+                    if not _folders_equal(map_ref.get("folder"), folder):
+                        continue
+                    scene_data["maps"][i]["name"] = new_name
+                    map_refs_updated = True
 
-            if scene_data.get("activeMapId") == file_name:
-                scene_data["activeMapId"] = new_name
+            active = scene_data.get("activeMapId")
+            if active == old_key or active == file_name:
+                scene_data["activeMapId"] = new_key
                 map_refs_updated = True
 
             if map_refs_updated:
@@ -595,6 +657,7 @@ def update_map_data_file(old_data_path: str, new_data_path: str, new_name: str) 
 async def rename_map(
     file_name: str,
     rename_data: dict[str, str] = Body(...),
+    folder: str | None = Query(None),
     _current_user: User = Depends(require_admin_role),
 ) -> dict[str, str | int]:
     """Rename a map file and update all scenes that reference it."""
@@ -603,7 +666,15 @@ async def rename_map(
         if not new_name:
             raise HTTPException(status_code=400, detail="New name is required")
 
-        map_data = find_map_in_structure(file_name)
+        # Prefer body folder when present; else query; else legacy name-only lookup
+        body_folder = rename_data.get("folder") if "folder" in rename_data else None
+        folder_filter: str | None | object
+        if "folder" in rename_data:
+            folder_filter = (body_folder or "").replace("\\", "/").strip("/") or None
+        else:
+            folder_filter = _normalize_folder_query(folder)
+
+        map_data = find_map_in_structure(file_name, folder_filter)
         folder_path, old_path = get_map_paths(file_name, map_data)
         new_path = os.path.join(folder_path, new_name)
 
@@ -612,23 +683,24 @@ async def rename_map(
                 status_code=409, detail=f"A file named '{new_name}' already exists"
             )
 
-        scenes_updated = update_scenes_for_renamed_map(file_name, new_name)
+        map_folder = map_data.get("folder") or None
+        scenes_updated = update_scenes_for_renamed_map(
+            file_name, new_name, folder=map_folder
+        )
         rename_map_file(old_path, new_path)
 
         old_data_path = os.path.join(folder_path, f"{file_name}.json")
         new_data_path = os.path.join(folder_path, f"{new_name}.json")
         update_map_data_file(old_data_path, new_data_path, new_name)
 
-        # Update order file
-        folder = map_data.get("folder") or None
-        order = _read_order(folder)
+        order = _read_order(map_folder)
         order = [new_name if n == file_name else n for n in order]
         if new_name not in order:
             order.append(new_name)
-        _write_order(folder, order)
+        _write_order(map_folder, order)
 
-        old_rel = _map_rel_path(folder, file_name)
-        new_rel = _map_rel_path(folder, new_name)
+        old_rel = _map_rel_path(map_folder, file_name)
+        new_rel = _map_rel_path(map_folder, new_name)
         map_tiles.rename_tiles_for_map(old_rel, new_rel)
 
         return {
@@ -641,16 +713,48 @@ async def rename_map(
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
+def _update_active_map_id_on_move(
+    file_name: str, source_folder: str | None, target_folder: str | None
+) -> None:
+    old_key = _map_key(source_folder, file_name)
+    new_key = _map_key(target_folder, file_name)
+    if old_key == new_key:
+        return
+    for scene_path in _walk_scene_json_files():
+        try:
+            with open(file=scene_path, encoding="utf-8") as f:
+                scene_data = json.load(f)
+            active = scene_data.get("activeMapId")
+            if active == old_key or (
+                active == file_name and not source_folder
+            ):
+                scene_data["activeMapId"] = new_key
+                with open(file=scene_path, mode="w", encoding="utf-8") as f:
+                    json.dump(scene_data, f, indent=2)
+        except (OSError, json.JSONDecodeError):
+            continue
+
+
 @router.put("/move/{file_name}")
 async def move_map(
     file_name: str,
     move_data: dict[str, str] = Body(...),
+    folder: str | None = Query(None),
     _current_user: User = Depends(require_admin_role),
 ) -> dict[str, str]:
     """Move a map file (and sidecar) to a different folder."""
     target_folder = move_data.get("folder") or None
+    if target_folder == "":
+        target_folder = None
 
-    map_data = find_map_in_structure(file_name)
+    source_filter: str | None | object
+    if "source_folder" in move_data:
+        raw = move_data.get("source_folder") or ""
+        source_filter = raw.replace("\\", "/").strip("/") or None
+    else:
+        source_filter = _normalize_folder_query(folder)
+
+    map_data = find_map_in_structure(file_name, source_filter)
     source_folder_key = map_data.get("folder") or None
     source_folder = _dir_for_folder(source_folder_key)
     target_folder_path = _dir_for_folder(target_folder)
@@ -691,6 +795,7 @@ async def move_map(
         _update_scene_map_folders(
             source_folder_key or "", target_folder, map_name=file_name
         )
+        _update_active_map_id_on_move(file_name, source_folder_key, target_folder)
 
         old_rel = _map_rel_path(source_folder_key, file_name)
         new_rel = _map_rel_path(target_folder, file_name)
@@ -746,21 +851,22 @@ def delete_map_data_file(folder_path: str, file_name: str) -> None:
 @router.delete("/file/{file_name}")
 async def delete_map(
     file_name: str,
+    folder: str | None = Query(None),
     _current_user: User = Depends(require_admin_role),
 ) -> dict[str, str]:
     """Delete a map file."""
     try:
-        map_data = find_map_in_structure(file_name)
+        map_data = find_map_in_structure(file_name, _normalize_folder_query(folder))
         folder_path, file_path = get_map_paths(file_name, map_data)
-        folder = map_data.get("folder") or None
-        rel_path = _map_rel_path(folder, file_name)
+        map_folder = map_data.get("folder") or None
+        rel_path = _map_rel_path(map_folder, file_name)
 
         delete_map_file(file_path)
         delete_map_data_file(folder_path, file_name)
         map_tiles.delete_tiles_for_map(rel_path)
 
-        order = [n for n in _read_order(folder) if n != file_name]
-        _write_order(folder, order)
+        order = [n for n in _read_order(map_folder) if n != file_name]
+        _write_order(map_folder, order)
 
         return {"message": f"Map '{file_name}' deleted successfully"}
     except HTTPException:

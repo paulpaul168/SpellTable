@@ -20,6 +20,7 @@ import { getPlayAreaRect, migrateAoEMarkers } from '@/utils/aoeCoordinates';
 import { useNightMode } from '@/hooks/useNightMode';
 import { playAreaLayerZIndex } from '@/utils/playAreaLayers';
 import { computeTurnMovementTrail, getLiveMovementPreviewPoint } from '@/utils/turnMovementTrail';
+import { mapKeyOf } from '@/utils/mapUrls';
 
 function withMigratedAoEMarkers(
     scene: SceneType,
@@ -265,9 +266,9 @@ export default function ViewerPage() {
                                     .filter(map => !map.data.isHidden)
                                     .map((map, index) => (
                                         <Map
-                                            key={map.name}
+                                            key={mapKeyOf(map)}
                                             map={map}
-                                            isActive={map.name === scene.activeMapId}
+                                            isActive={mapKeyOf(map) === scene.activeMapId || map.name === scene.activeMapId}
                                             onUpdate={() => { }} // No updates in viewer mode
                                             isViewerMode={true}
                                             zIndex={(scene.maps?.length || 0) - index} // Match admin's z-index calculation

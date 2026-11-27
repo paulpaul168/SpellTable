@@ -1,12 +1,31 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MapData } from '@/types/map';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from './ui/dialog';
+import {
+    Dialog,
+    DialogContent,
+    DialogHeader,
+    DialogTitle,
+    DialogDescription,
+    DialogFooter,
+} from './ui/dialog';
 import { useToast } from './ui/use-toast';
-import { Folder, FolderPlus, FolderMinus, ChevronRight, ChevronDown, Map, Upload, Pencil, Trash2, Search } from 'lucide-react';
+import {
+    Folder,
+    FolderPlus,
+    FolderMinus,
+    ChevronRight,
+    ChevronDown,
+    Upload,
+    Pencil,
+    Trash2,
+    Search,
+    GripVertical,
+} from 'lucide-react';
 import { Checkbox } from './ui/checkbox';
 import { MapUploadDialog } from './MapUploadDialog';
+import { MapOverviewThumb } from './MapOverviewThumb';
 import { authService } from '@/services/auth';
 import {
     DndContext,
@@ -26,13 +45,14 @@ import {
     arrayMove,
     SortableContext,
     sortableKeyboardCoordinates,
-    verticalListSortingStrategy,
+    rectSortingStrategy,
+    useSortable,
 } from '@dnd-kit/sortable';
-import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { cn } from '@/lib/utils';
 import { createPortal } from 'react-dom';
-import {getApiUrl} from "@/utils/api";
+import { getApiUrl } from '@/utils/api';
+import { mapKey, mapKeyOf, type MapIdentity } from '@/utils/mapUrls';
 
 function authHeaders(json = true): HeadersInit {
     return {
@@ -51,6 +71,10 @@ function ancestorPaths(folderPath: string | undefined | null): string[] {
     return paths;
 }
 
+function folderQuery(folder: string | null | undefined): string {
+    return `folder=${encodeURIComponent(folder ?? '')}`;
+}
+
 interface FolderItem {
     name: string;
     type: 'folder';
@@ -62,45 +86,44 @@ interface MapManagementProps {
     isOpen: boolean;
     onClose: () => void;
     onMapSelect?: (mapName: string) => void;
-    onMapsAdd: (mapNames: string[]) => void;
+    onMapsAdd: (maps: MapIdentity[]) => void;
     onRefreshMaps: () => void;
-    onMapRename?: (oldName: string, newName: string) => void;
+    onMapRename?: (oldKey: string, newKey: string) => void;
     maps: MapData[];
-}
-
-interface SortableMapItemProps {
-    map: MapData;
-    folder: string | null;
-    level: number;
-    isSelected: boolean;
-    onToggleSelect: (mapName: string) => void;
-    onRename: (map: MapData, newName: string) => void;
-    onDelete: (mapName: string) => void;
-    dragOverlay?: boolean;
 }
 
 interface DroppableFolderProps {
     folder: FolderItem;
     level: number;
     isExpanded: boolean;
+    isSelected: boolean;
+    hasSubfolders: boolean;
     onToggle: () => void;
+    onSelect: () => void;
     onAddSubfolder: () => void;
     onDelete: () => void;
     onRename: () => void;
     onUpload: () => void;
 }
 
-// Helper function to truncate text
-const truncateName = (name: string, maxLength: number = 50): string => {
-    if (name.length <= maxLength) return name;
-    return name.substring(0, maxLength - 3) + '...';
-};
+interface SortableMapCardProps {
+    map: MapData;
+    isSelected: boolean;
+    showFolderBreadcrumb?: boolean;
+    onToggleSelect: (key: string) => void;
+    onRename: (map: MapData, newName: string) => void;
+    onDelete: (map: MapData) => void;
+    dragOverlay?: boolean;
+}
 
 const DroppableFolder: React.FC<DroppableFolderProps> = ({
     folder,
     level,
     isExpanded,
+    isSelected,
+    hasSubfolders,
     onToggle,
+    onSelect,
     onAddSubfolder,
     onDelete,
     onRename,
@@ -111,33 +134,56 @@ const DroppableFolder: React.FC<DroppableFolderProps> = ({
         data: {
             type: 'folder',
             folderPath: folder.path,
-            accepts: 'map'
-        }
+            accepts: 'map',
+        },
     });
 
     return (
         <div
             ref={setNodeRef}
-            style={{ marginLeft: `${level * 20}px` }}
+            style={{ marginLeft: `${level * 12}px` }}
             className={cn(
-                "flex items-center justify-between p-2 rounded-md mb-1 cursor-pointer",
-                isOver ? "bg-primary/20 border border-primary" : "hover:bg-muted/50"
+                'flex items-center justify-between gap-1 rounded-md px-1.5 py-1.5 mb-0.5 cursor-pointer',
+                isOver
+                    ? 'bg-primary/20 border border-primary'
+                    : isSelected
+                      ? 'bg-accent/30 ring-1 ring-border'
+                      : 'hover:bg-muted/50'
             )}
-            onClick={onToggle}
+            onClick={() => {
+                onSelect();
+                if (!isExpanded) onToggle();
+            }}
         >
-            <div className="flex items-center gap-2 flex-1 min-w-0">
-                {isExpanded ? (
-                    <ChevronDown className="h-4 w-4 flex-shrink-0" />
+            <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                {hasSubfolders ? (
+                    <button
+                        type="button"
+                        className="p-1 rounded hover:bg-accent/30"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onToggle();
+                        }}
+                    >
+                        {isExpanded ? (
+                            <ChevronDown className="h-4 w-4 flex-shrink-0" />
+                        ) : (
+                            <ChevronRight className="h-4 w-4 flex-shrink-0" />
+                        )}
+                    </button>
                 ) : (
-                    <ChevronRight className="h-4 w-4 flex-shrink-0" />
+                    <span className="inline-block w-6 shrink-0" aria-hidden />
                 )}
                 <Folder className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                <span className="break-words min-w-0 flex-1" title={folder.name}>{folder.name}</span>
+                <span className="text-sm truncate" title={folder.name}>
+                    {folder.name}
+                </span>
             </div>
-            <div className="flex gap-1">
+            <div className="flex gap-0.5 shrink-0">
                 <Button
                     variant="ghost"
                     size="sm"
+                    className="h-8 w-8 p-0"
                     onClick={(e) => {
                         e.stopPropagation();
                         onUpload();
@@ -149,6 +195,7 @@ const DroppableFolder: React.FC<DroppableFolderProps> = ({
                 <Button
                     variant="ghost"
                     size="sm"
+                    className="h-8 w-8 p-0"
                     onClick={(e) => {
                         e.stopPropagation();
                         onAddSubfolder();
@@ -160,6 +207,7 @@ const DroppableFolder: React.FC<DroppableFolderProps> = ({
                 <Button
                     variant="ghost"
                     size="sm"
+                    className="h-8 w-8 p-0"
                     onClick={(e) => {
                         e.stopPropagation();
                         onRename();
@@ -171,6 +219,7 @@ const DroppableFolder: React.FC<DroppableFolderProps> = ({
                 <Button
                     variant="ghost"
                     size="sm"
+                    className="h-8 w-8 p-0"
                     onClick={(e) => {
                         e.stopPropagation();
                         onDelete();
@@ -184,11 +233,153 @@ const DroppableFolder: React.FC<DroppableFolderProps> = ({
     );
 };
 
-// DragOverlayWrapper helps ensure proper overlay positioning
-const DragOverlayWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-    // This creates a portal directly to the document body
-    // which avoids issues with nested scroll containers or CSS transformations
-    return createPortal(
+const SortableMapCard: React.FC<SortableMapCardProps> = ({
+    map,
+    isSelected,
+    showFolderBreadcrumb,
+    onToggleSelect,
+    onRename,
+    onDelete,
+    dragOverlay,
+}) => {
+    const key = mapKeyOf(map);
+    const getFileNameParts = (fileName: string) => {
+        const lastDotIndex = fileName.lastIndexOf('.');
+        if (lastDotIndex === -1) return { baseName: fileName, extension: '' };
+        return {
+            baseName: fileName.substring(0, lastDotIndex),
+            extension: fileName.substring(lastDotIndex),
+        };
+    };
+    const { baseName, extension } = getFileNameParts(map.name);
+    const [isRenaming, setIsRenaming] = useState(false);
+    const [newBaseName, setNewBaseName] = useState(baseName);
+
+    const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+        id: key,
+        data: {
+            type: 'map',
+            currentFolder: map.folder || null,
+            map,
+        },
+    });
+
+    const style = dragOverlay
+        ? { opacity: 0.9, width: 180 }
+        : {
+              transform: CSS.Transform.toString(transform),
+              transition,
+              opacity: isDragging ? 0.45 : 1,
+          };
+
+    const handleRenameSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        const trimmed = newBaseName.trim();
+        if (trimmed && trimmed !== baseName) {
+            onRename(map, trimmed + extension);
+        }
+        setIsRenaming(false);
+    };
+
+    return (
+        <div
+            ref={!dragOverlay ? setNodeRef : undefined}
+            style={style}
+            className={cn(
+                'group relative flex flex-col rounded-md border overflow-hidden bg-zinc-900/40',
+                isSelected ? 'border-primary ring-1 ring-primary' : 'border-zinc-800 hover:border-zinc-600'
+            )}
+        >
+            <div className="relative aspect-[4/3] cursor-pointer" onClick={() => onToggleSelect(key)}>
+                <MapOverviewThumb name={map.name} folder={map.folder} className="absolute inset-0" />
+                {!dragOverlay && (
+                    <>
+                        <div
+                            className="absolute top-1.5 left-1.5 z-10"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <Checkbox
+                                checked={isSelected}
+                                onCheckedChange={() => onToggleSelect(key)}
+                                className="bg-black/50 border-zinc-500"
+                            />
+                        </div>
+                        <div
+                            className="absolute top-1.5 right-1.5 z-10 rounded bg-black/50 p-0.5 cursor-grab opacity-0 group-hover:opacity-100"
+                            {...attributes}
+                            {...listeners}
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <GripVertical className="h-3.5 w-3.5 text-zinc-200" />
+                        </div>
+                    </>
+                )}
+            </div>
+            <div className="flex items-start gap-1 p-2 min-w-0">
+                <div className="flex-1 min-w-0">
+                    {isRenaming && !dragOverlay ? (
+                        <form onSubmit={handleRenameSubmit}>
+                            <div className="flex items-center gap-0.5">
+                                <Input
+                                    className="h-7 py-1 text-xs"
+                                    value={newBaseName}
+                                    onChange={(e) => setNewBaseName(e.target.value)}
+                                    autoFocus
+                                    onBlur={handleRenameSubmit}
+                                    onClick={(e) => e.stopPropagation()}
+                                />
+                                <span className="text-[10px] text-zinc-500 shrink-0">{extension}</span>
+                            </div>
+                        </form>
+                    ) : (
+                        <>
+                            <p className="text-xs font-medium truncate" title={map.name}>
+                                {map.name}
+                            </p>
+                            {showFolderBreadcrumb && map.folder && (
+                                <p className="text-[10px] text-zinc-500 truncate" title={map.folder}>
+                                    {map.folder}
+                                </p>
+                            )}
+                        </>
+                    )}
+                </div>
+                {!isRenaming && !dragOverlay && (
+                    <div className="flex gap-0.5 opacity-0 group-hover:opacity-100 shrink-0">
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-6 w-6 p-0"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                setNewBaseName(baseName);
+                                setIsRenaming(true);
+                            }}
+                            title="Rename map"
+                        >
+                            <Pencil className="h-3 w-3" />
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-6 w-6 p-0"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                onDelete(map);
+                            }}
+                            title="Delete map"
+                        >
+                            <Trash2 className="h-3 w-3" />
+                        </Button>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+};
+
+const DragOverlayWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) =>
+    createPortal(
         <div
             style={{
                 position: 'fixed',
@@ -197,147 +388,13 @@ const DragOverlayWrapper: React.FC<{ children: React.ReactNode }> = ({ children 
                 left: 0,
                 top: 0,
                 width: '100%',
-                height: '100%'
+                height: '100%',
             }}
         >
             {children}
         </div>,
         document.body
     );
-};
-
-const SortableMapItem: React.FC<SortableMapItemProps> = ({
-    map,
-    folder,
-    level,
-    isSelected,
-    onToggleSelect,
-    onRename,
-    onDelete,
-    dragOverlay
-}) => {
-    // Split the filename into base name and extension
-    const getFileNameParts = (fileName: string) => {
-        const lastDotIndex = fileName.lastIndexOf('.');
-        if (lastDotIndex === -1) {
-            // No extension
-            return { baseName: fileName, extension: '' };
-        }
-        const baseName = fileName.substring(0, lastDotIndex);
-        const extension = fileName.substring(lastDotIndex);
-        return { baseName, extension };
-    };
-
-    const { baseName, extension } = getFileNameParts(map.name);
-
-    const [isRenaming, setIsRenaming] = useState(false);
-    const [newBaseName, setNewBaseName] = useState(baseName);
-
-    const {
-        attributes,
-        listeners,
-        setNodeRef,
-        transform,
-        transition,
-        isDragging,
-    } = useSortable({
-        id: map.name,
-        data: {
-            type: 'map',
-            currentFolder: folder,
-            map: map
-        }
-    });
-
-    const style = dragOverlay
-        ? {
-            opacity: 0.8,
-        }
-        : {
-            transform: CSS.Transform.toString(transform),
-            transition,
-            opacity: isDragging ? 0.5 : 1,
-        };
-
-    const handleRenameSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-        const trimmedBaseName = newBaseName.trim();
-
-        if (trimmedBaseName && trimmedBaseName !== baseName) {
-            // Combine the new base name with the original extension
-            const newFullName = trimmedBaseName + extension;
-            onRename(map, newFullName);
-        }
-        setIsRenaming(false);
-    };
-
-    return (
-        <div
-            ref={!dragOverlay ? setNodeRef : undefined}
-            style={{ ...style, marginLeft: `${level * 20}px` }}
-            className="flex items-center justify-between p-2 hover:bg-zinc-800/50 rounded-md cursor-move"
-            {...(!dragOverlay ? { ...attributes, ...listeners } : {})}
-        >
-            <div className="flex items-center gap-2 flex-1 min-w-0">
-                {!dragOverlay && (
-                    <Checkbox
-                        checked={isSelected}
-                        onCheckedChange={() => onToggleSelect(map.name)}
-                        onClick={(e) => e.stopPropagation()}
-                        className="shrink-0"
-                    />
-                )}
-                <Map className="h-4 w-4 text-zinc-400 flex-shrink-0" />
-                {isRenaming && !dragOverlay ? (
-                    <form onSubmit={handleRenameSubmit} className="flex-1 min-w-0">
-                        <div className="flex items-center">
-                            <Input
-                                className="h-7 py-1 text-xs"
-                                value={newBaseName}
-                                onChange={(e) => setNewBaseName(e.target.value)}
-                                autoFocus
-                                onBlur={handleRenameSubmit}
-                                onClick={(e) => e.stopPropagation()}
-                            />
-                            <span className="text-xs text-zinc-400 ml-1 flex-shrink-0">{extension}</span>
-                        </div>
-                    </form>
-                ) : (
-                    <span className="break-words min-w-0 flex-1" title={map.name}>{map.name}</span>
-                )}
-            </div>
-            {!isRenaming && !dragOverlay && (
-                <div className="flex gap-1">
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 w-7 p-0"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            setNewBaseName(baseName); // Reset to current base name
-                            setIsRenaming(true);
-                        }}
-                        title="Rename map"
-                    >
-                        <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 w-7 p-0"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            onDelete(map.name);
-                        }}
-                        title="Delete map"
-                    >
-                        <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                </div>
-            )}
-        </div>
-    );
-};
 
 export const MapManagement: React.FC<MapManagementProps> = ({
     isOpen,
@@ -345,7 +402,6 @@ export const MapManagement: React.FC<MapManagementProps> = ({
     onMapsAdd,
     onRefreshMaps,
     onMapRename,
-    maps
 }) => {
     const { toast } = useToast();
     const [mapFolders, setMapFolders] = useState<FolderItem[]>([]);
@@ -353,9 +409,9 @@ export const MapManagement: React.FC<MapManagementProps> = ({
     const [newFolderName, setNewFolderName] = useState('');
     const [parentFolder, setParentFolder] = useState<string | null>(null);
     const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
+    const [selectedFolder, setSelectedFolder] = useState<string | null>(null); // null = root
     const [activeId, setActiveId] = useState<string | null>(null);
     const [activeMap, setActiveMap] = useState<MapData | null>(null);
-    const [overFolder, setOverFolder] = useState<string | null>(null);
     const [isUploadOpen, setIsUploadOpen] = useState(false);
     const [uploadFolder, setUploadFolder] = useState<string | null>(null);
     const [mapsByFolder, setMapsByFolder] = useState<Record<string, MapData[]>>({});
@@ -365,18 +421,50 @@ export const MapManagement: React.FC<MapManagementProps> = ({
         type: 'map' | 'folder';
         name: string;
         path?: string;
+        folder?: string | null;
     } | null>(null);
-    const [selectedMapNames, setSelectedMapNames] = useState<Set<string>>(new Set());
+    const [selectedMapKeys, setSelectedMapKeys] = useState<Set<string>>(new Set());
     const [searchQuery, setSearchQuery] = useState('');
     const [isRenameFolderOpen, setIsRenameFolderOpen] = useState(false);
     const [folderToRename, setFolderToRename] = useState<FolderItem | null>(null);
     const [renameFolderName, setRenameFolderName] = useState('');
+    const [sidebarWidth, setSidebarWidth] = useState(288); // ~w-72
+    const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+    const splitPaneRef = useRef<HTMLDivElement>(null);
+
+    const SIDEBAR_MIN = 200;
+    const SIDEBAR_MAX = 560;
+
+    useEffect(() => {
+        if (!isResizingSidebar) return;
+
+        const onMove = (e: PointerEvent) => {
+            const pane = splitPaneRef.current;
+            if (!pane) return;
+            const left = pane.getBoundingClientRect().left;
+            const next = Math.min(
+                SIDEBAR_MAX,
+                Math.max(SIDEBAR_MIN, e.clientX - left)
+            );
+            setSidebarWidth(next);
+        };
+        const onUp = () => setIsResizingSidebar(false);
+
+        document.body.style.cursor = 'col-resize';
+        document.body.style.userSelect = 'none';
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        return () => {
+            document.body.style.cursor = '';
+            document.body.style.userSelect = '';
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+        };
+    }, [isResizingSidebar]);
 
     const sensors = useSensors(
         useSensor(PointerSensor, {
-            activationConstraint: {
-                distance: 5, // Start dragging after moving 5px to avoid accidental drags
-            }
+            activationConstraint: { distance: 5 },
         }),
         useSensor(KeyboardSensor, {
             coordinateGetter: sortableKeyboardCoordinates,
@@ -393,34 +481,35 @@ export const MapManagement: React.FC<MapManagementProps> = ({
             const data = await response.json();
             const availableMaps = data.maps || [];
 
-            const convertedMaps: MapData[] = availableMaps.map((m: { name: string, folder?: string }) => ({
-                name: m.name,
-                folder: m.folder,
-                data: {
-                    position: { x: 9, y: 16 },
-                    useGridCoordinates: true,
-                    scale: 1,
-                    rotation: 0,
-                    isHidden: true
-                }
-            }));
+            const convertedMaps: MapData[] = availableMaps.map(
+                (m: { name: string; folder?: string }) => ({
+                    name: m.name,
+                    folder: m.folder,
+                    data: {
+                        position: { x: 9, y: 16 },
+                        useGridCoordinates: true,
+                        scale: 1,
+                        rotation: 0,
+                        isHidden: true,
+                    },
+                })
+            );
 
             setAllAvailableMaps(convertedMaps);
 
             const folderMaps: Record<string, MapData[]> = {};
-            convertedMaps.forEach(map => {
+            convertedMaps.forEach((map) => {
                 const folder = map.folder || 'root';
                 if (!folderMaps[folder]) folderMaps[folder] = [];
                 folderMaps[folder].push(map);
             });
-
             setMapsByFolder(folderMaps);
         } catch (error) {
             console.error('Error loading maps:', error);
             toast({
-                title: "Error",
-                description: "Failed to load maps. Please try again.",
-                variant: "destructive",
+                title: 'Error',
+                description: 'Failed to load maps. Please try again.',
+                variant: 'destructive',
             });
         }
     }, [toast]);
@@ -431,15 +520,14 @@ export const MapManagement: React.FC<MapManagementProps> = ({
                 headers: authHeaders(),
             });
             if (!response.ok) throw new Error('Failed to load map folders');
-
             const data = await response.json();
             setMapFolders(data.folders || []);
         } catch (error) {
             console.error('Error loading map folders:', error);
             toast({
-                title: "Error",
-                description: "Failed to load map folders. Please try again.",
-                variant: "destructive",
+                title: 'Error',
+                description: 'Failed to load map folders. Please try again.',
+                variant: 'destructive',
             });
         }
     }, [toast]);
@@ -456,7 +544,7 @@ export const MapManagement: React.FC<MapManagementProps> = ({
             void loadAllMaps();
             void loadMapFolders();
         } else {
-            setSelectedMapNames(new Set());
+            setSelectedMapKeys(new Set());
         }
     }, [isOpen, loadAllMaps, loadMapFolders]);
 
@@ -480,72 +568,62 @@ export const MapManagement: React.FC<MapManagementProps> = ({
         });
     }, [mapFolders, allAvailableMaps, query]);
 
-    const filteredMapsByFolder = useMemo(() => {
-        if (!query) return mapsByFolder;
-        const next: Record<string, MapData[]> = {};
-        for (const [folder, mapsInFolder] of Object.entries(mapsByFolder)) {
-            const matched = mapsInFolder.filter((m) =>
-                m.name.toLowerCase().includes(query)
-            );
-            if (matched.length) next[folder] = matched;
-        }
-        return next;
-    }, [mapsByFolder, query]);
-
     useEffect(() => {
         if (!query) return;
-        setExpandedFolders((prev) => {
-            const next = new Set(prev);
-            for (const mapsInFolder of Object.values(filteredMapsByFolder)) {
-                for (const map of mapsInFolder) {
-                    for (const p of ancestorPaths(map.folder)) next.add(p);
-                }
+        const toExpand = new Set<string>();
+        for (const f of filteredFolders) {
+            toExpand.add(f.path);
+            for (const a of ancestorPaths(f.path)) toExpand.add(a);
+        }
+        for (const m of allAvailableMaps) {
+            if (m.name.toLowerCase().includes(query) && m.folder) {
+                for (const a of ancestorPaths(m.folder)) toExpand.add(a);
             }
-            for (const folder of filteredFolders) {
-                next.add(folder.path);
-                for (const p of ancestorPaths(folder.parent)) next.add(p);
-            }
-            return next;
-        });
-    }, [query, filteredMapsByFolder, filteredFolders]);
+        }
+        if (toExpand.size > 0) {
+            setExpandedFolders((prev) => {
+                const next = new Set(prev);
+                toExpand.forEach((p) => next.add(p));
+                return next;
+            });
+        }
+    }, [query, filteredFolders, allAvailableMaps]);
+
+    const gridMaps = useMemo(() => {
+        if (query) {
+            return allAvailableMaps.filter(
+                (m) =>
+                    m.name.toLowerCase().includes(query) ||
+                    (m.folder && m.folder.toLowerCase().includes(query))
+            );
+        }
+        const folderKey = selectedFolder || 'root';
+        return mapsByFolder[folderKey] || [];
+    }, [query, allAvailableMaps, selectedFolder, mapsByFolder]);
 
     const handleCreateFolder = async () => {
-        if (!newFolderName.trim()) {
-            toast({
-                title: "Error",
-                description: "Folder name cannot be empty",
-                variant: "destructive",
-            });
-            return;
-        }
-
+        if (!newFolderName.trim()) return;
         try {
             const response = await fetch(`${getApiUrl()}/maps/folder`, {
                 method: 'POST',
                 headers: authHeaders(),
                 body: JSON.stringify({
-                    folder_name: newFolderName,
-                    parent_folder: parentFolder || undefined
+                    name: newFolderName.trim(),
+                    parent: parentFolder,
                 }),
             });
-
             if (!response.ok) throw new Error('Failed to create folder');
-
-            toast({
-                title: "Success",
-                description: "Folder created successfully",
-            });
-
+            toast({ title: 'Success', description: 'Folder created successfully' });
+            setIsCreateFolderOpen(false);
             setNewFolderName('');
             setParentFolder(null);
-            setIsCreateFolderOpen(false);
             refreshData();
         } catch (error) {
             console.error('Error creating folder:', error);
             toast({
-                title: "Error",
-                description: "Failed to create folder. Please try again.",
-                variant: "destructive",
+                title: 'Error',
+                description: 'Failed to create folder. Please try again.',
+                variant: 'destructive',
             });
         }
     };
@@ -554,26 +632,20 @@ export const MapManagement: React.FC<MapManagementProps> = ({
         try {
             const response = await fetch(
                 `${getApiUrl()}/maps/folder/${encodeURI(folderPath)}`,
-                {
-                    method: 'DELETE',
-                    headers: authHeaders(false),
-                }
+                { method: 'DELETE', headers: authHeaders(false) }
             );
-
             if (!response.ok) throw new Error('Failed to delete folder');
-
-            toast({
-                title: "Success",
-                description: "Folder deleted successfully",
-            });
-
+            toast({ title: 'Success', description: 'Folder deleted successfully' });
+            if (selectedFolder === folderPath || selectedFolder?.startsWith(folderPath + '/')) {
+                setSelectedFolder(null);
+            }
             refreshData();
         } catch (error) {
             console.error('Error deleting folder:', error);
             toast({
-                title: "Error",
-                description: "Failed to delete folder. Please try again.",
-                variant: "destructive",
+                title: 'Error',
+                description: 'Failed to delete folder. Please try again.',
+                variant: 'destructive',
             });
         }
     };
@@ -593,7 +665,6 @@ export const MapManagement: React.FC<MapManagementProps> = ({
             toast({ title: 'Success', description: 'Folder renamed successfully' });
             setIsRenameFolderOpen(false);
             setFolderToRename(null);
-            setRenameFolderName('');
             refreshData();
         } catch (error) {
             console.error('Error renaming folder:', error);
@@ -605,27 +676,28 @@ export const MapManagement: React.FC<MapManagementProps> = ({
         }
     };
 
-    const toggleMapSelection = (mapName: string) => {
-        setSelectedMapNames((prev) => {
+    const toggleMapSelection = (key: string) => {
+        setSelectedMapKeys((prev) => {
             const next = new Set(prev);
-            if (next.has(mapName)) {
-                next.delete(mapName);
-            } else {
-                next.add(mapName);
-            }
+            if (next.has(key)) next.delete(key);
+            else next.add(key);
             return next;
         });
     };
 
     const handleAddToScene = () => {
-        const names = Array.from(selectedMapNames);
-        if (names.length === 0) return;
-        onMapsAdd(names);
-        setSelectedMapNames(new Set());
+        const entries: MapIdentity[] = [];
+        for (const key of selectedMapKeys) {
+            const map = allAvailableMaps.find((m) => mapKeyOf(m) === key);
+            if (map) entries.push({ name: map.name, folder: map.folder ?? null });
+        }
+        if (entries.length === 0) return;
+        onMapsAdd(entries);
+        setSelectedMapKeys(new Set());
         onClose();
     };
 
-    const handleUploadComplete = (results: { filename: string }[]) => {
+    const handleUploadComplete = (results: { filename: string; folder?: string }[]) => {
         if (results.length > 0) {
             toast({
                 title: 'Success',
@@ -640,362 +712,288 @@ export const MapManagement: React.FC<MapManagementProps> = ({
 
     const handleRenameMap = async (map: MapData, newName: string) => {
         try {
-
-            const response = await fetch(`${getApiUrl()}/maps/rename/${encodeURIComponent(map.name)}`, {
-                method: 'PUT',
-                headers: authHeaders(),
-                body: JSON.stringify({ new_name: newName }),
-            });
-
+            const folder = map.folder ?? null;
+            const response = await fetch(
+                `${getApiUrl()}/maps/rename/${encodeURIComponent(map.name)}?${folderQuery(folder)}`,
+                {
+                    method: 'PUT',
+                    headers: authHeaders(),
+                    body: JSON.stringify({ new_name: newName, folder: folder ?? '' }),
+                }
+            );
             if (!response.ok) {
                 const errorText = await response.text();
-                console.error(`Rename failed with status ${response.status}: ${errorText}`);
                 throw new Error(`Failed to rename map: ${errorText}`);
             }
-
             const data = await response.json();
-
-            const oldName = map.name; // Store the old name before refreshing
-
-            // Check if any scenes were updated
+            const oldKey = mapKey(folder, map.name);
+            const newKey = mapKey(folder, newName);
             const scenesUpdated = data.scenes_updated || 0;
-            const sceneMessage = scenesUpdated > 0
-                ? `Updated references in ${scenesUpdated} scene${scenesUpdated === 1 ? '' : 's'}.`
-                : '';
-
+            const sceneMessage =
+                scenesUpdated > 0
+                    ? `Updated references in ${scenesUpdated} scene${scenesUpdated === 1 ? '' : 's'}.`
+                    : '';
             toast({
-                title: "Success",
+                title: 'Success',
                 description: `Map renamed to "${newName}". ${sceneMessage}`,
             });
-
-            // Call onMapRename if provided
             if (onMapRename) {
-                onMapRename(oldName, newName);
-
-                // Add a small delay before refreshing data to ensure scene updates complete first
-                await new Promise(resolve => setTimeout(resolve, 100));
+                onMapRename(oldKey, newKey);
+                await new Promise((resolve) => setTimeout(resolve, 100));
             }
-
             refreshData();
         } catch (error) {
             console.error('Error renaming map:', error);
             toast({
-                title: "Error",
-                description: error instanceof Error ? error.message : "Failed to rename map. Please try again.",
-                variant: "destructive",
+                title: 'Error',
+                description:
+                    error instanceof Error ? error.message : 'Failed to rename map. Please try again.',
+                variant: 'destructive',
             });
         }
     };
 
-    const handleDeleteMap = async (mapName: string) => {
+    const handleDeleteMap = async (map: MapData) => {
         try {
-            const response = await fetch(`${getApiUrl()}/maps/file/${encodeURIComponent(mapName)}`, {
-                method: 'DELETE',
-                headers: authHeaders(false),
-            });
-
+            const folder = map.folder ?? null;
+            const response = await fetch(
+                `${getApiUrl()}/maps/file/${encodeURIComponent(map.name)}?${folderQuery(folder)}`,
+                { method: 'DELETE', headers: authHeaders(false) }
+            );
             if (!response.ok) throw new Error('Failed to delete map');
-
-            toast({
-                title: "Success",
-                description: "Map deleted successfully",
+            toast({ title: 'Success', description: 'Map deleted successfully' });
+            setSelectedMapKeys((prev) => {
+                const next = new Set(prev);
+                next.delete(mapKeyOf(map));
+                return next;
             });
             refreshData();
         } catch (error) {
             console.error('Error deleting map:', error);
             toast({
-                title: "Error",
-                description: "Failed to delete map. Please try again.",
-                variant: "destructive",
+                title: 'Error',
+                description: 'Failed to delete map. Please try again.',
+                variant: 'destructive',
             });
         }
     };
 
-    const handleMoveMap = async (mapName: string, targetFolder: string | null) => {
+    const handleMoveMap = async (
+        mapName: string,
+        sourceFolder: string | null,
+        targetFolder: string | null
+    ) => {
         try {
-            const response = await fetch(`${getApiUrl()}/maps/move/${encodeURIComponent(mapName)}`, {
-                method: 'PUT',
-                headers: authHeaders(),
-                body: JSON.stringify({ folder: targetFolder || null }),
-            });
-
+            const response = await fetch(
+                `${getApiUrl()}/maps/move/${encodeURIComponent(mapName)}?${folderQuery(sourceFolder)}`,
+                {
+                    method: 'PUT',
+                    headers: authHeaders(),
+                    body: JSON.stringify({
+                        folder: targetFolder || null,
+                        source_folder: sourceFolder ?? '',
+                    }),
+                }
+            );
             if (!response.ok) throw new Error('Failed to move map');
-
-            toast({
-                title: "Success",
-                description: "Map moved successfully",
-            });
+            toast({ title: 'Success', description: 'Map moved successfully' });
             refreshData();
         } catch (error) {
             console.error('Error moving map:', error);
             toast({
-                title: "Error",
-                description: "Failed to move map. Please try again.",
-                variant: "destructive",
+                title: 'Error',
+                description: 'Failed to move map. Please try again.',
+                variant: 'destructive',
             });
         }
     };
 
     const toggleFolder = (folderName: string) => {
-        setExpandedFolders(prev => {
-            const newSet = new Set(prev);
-            if (newSet.has(folderName)) {
-                newSet.delete(folderName);
-            } else {
-                newSet.add(folderName);
-            }
-            return newSet;
+        setExpandedFolders((prev) => {
+            const next = new Set(prev);
+            if (next.has(folderName)) next.delete(folderName);
+            else next.add(folderName);
+            return next;
         });
     };
 
     const handleDragStart = (event: DragStartEvent) => {
         setActiveId(event.active.id as string);
-
-        // Find the map being dragged
         if (event.active.data.current?.type === 'map') {
-            const mapName = event.active.id as string;
-            const folder = event.active.data.current.currentFolder;
-
-            const map = mapsByFolder[folder || 'root']?.find(m => m.name === mapName) || null;
-            setActiveMap(map);
+            setActiveMap((event.active.data.current.map as MapData) || null);
         }
     };
 
-    const handleDragOver = (event: DragOverEvent) => {
-        const { over } = event;
-
-        // If over a folder, highlight it
-        if (over && over.data.current?.type === 'folder') {
-            setOverFolder(over.id as string);
-        } else {
-            setOverFolder(null);
-        }
+    const handleDragOver = (_event: DragOverEvent) => {
+        // Folder highlight comes from useDroppable isOver
     };
 
     const handleDragEnd = async (event: DragEndEvent) => {
         const { active, over } = event;
-
-        // Clear states
         setActiveId(null);
         setActiveMap(null);
-        setOverFolder(null);
-
         if (!over) return;
+        if (active.id === over.id) return;
 
-        // Get data from the draggable elements
         const activeData = active.data.current;
         const overData = over.data.current;
 
-        // If item is dropped on itself, do nothing
-        if (active.id === over.id) return;
-
-        // Handle drop on a folder
         if (overData?.type === 'folder') {
             const targetFolder = over.id as string;
-            const sourceMapName = active.id as string;
-
-            // Get current folder from active data if available, otherwise try to find it
-            let currentFolder = null;
-            if (activeData?.currentFolder) {
-                currentFolder = activeData.currentFolder;
-            } else {
-                // Search each folder for the map
-                for (const [folderPath, mapsInFolder] of Object.entries(mapsByFolder)) {
-                    if (mapsInFolder.some(m => m.name === sourceMapName)) {
-                        currentFolder = folderPath === 'root' ? null : folderPath;
-                        break;
-                    }
+            const sourceMap = activeData?.map as MapData | undefined;
+            const mapName = sourceMap?.name ?? String(active.id).split('/').pop();
+            const currentFolder =
+                activeData?.currentFolder ?? sourceMap?.folder ?? null;
+            const normalizedTarget = targetFolder === 'root' ? null : targetFolder;
+            if (normalizedTarget !== currentFolder && mapName) {
+                await handleMoveMap(mapName, currentFolder, normalizedTarget);
+                if (normalizedTarget) {
+                    setExpandedFolders((prev) => new Set(prev).add(normalizedTarget));
                 }
             }
-
-            // Only move if target folder is different from current
-            const normalizedTargetFolder = targetFolder === 'root' ? null : targetFolder;
-            const shouldMove = normalizedTargetFolder !== currentFolder;
-
-            if (shouldMove) {
-                await handleMoveMap(sourceMapName, normalizedTargetFolder);
-
-                // Auto-expand the folder where the item was dropped
-                if (normalizedTargetFolder) {
-                    setExpandedFolders(prev => {
-                        const newSet = new Set(prev);
-                        newSet.add(normalizedTargetFolder);
-                        return newSet;
-                    });
-                }
-            }
+            return;
         }
-        // Handle reordering within the same folder
-        else if (active.id !== over.id) {
-            let sourceFolder = null;
-            let targetFolder = null;
 
-            // Try to get folders from data
-            if (activeData?.currentFolder && overData?.currentFolder) {
-                sourceFolder = activeData.currentFolder === 'root' ? 'root' : activeData.currentFolder;
-                targetFolder = overData.currentFolder === 'root' ? 'root' : overData.currentFolder;
-            } else {
-                // Find folders by searching in mapsByFolder
-                for (const [folderPath, mapsInFolder] of Object.entries(mapsByFolder)) {
-                    if (mapsInFolder.some(m => m.name === active.id)) {
-                        sourceFolder = folderPath;
-                    }
-                    if (mapsInFolder.some(m => m.name === over.id)) {
-                        targetFolder = folderPath;
-                    }
-                }
-            }
+        const sourceFolder = activeData?.currentFolder ?? null;
+        const targetFolder = overData?.currentFolder ?? null;
+        const sourceKey = sourceFolder || 'root';
+        const targetKey = targetFolder || 'root';
+        if (sourceKey !== targetKey || !mapsByFolder[sourceKey]) return;
 
-            // If same folder, reorder
-            if (sourceFolder === targetFolder && mapsByFolder[sourceFolder]) {
-                const oldIndex = mapsByFolder[sourceFolder].findIndex(m => m.name === active.id);
-                const newIndex = mapsByFolder[sourceFolder].findIndex(m => m.name === over.id);
+        const oldIndex = mapsByFolder[sourceKey].findIndex((m) => mapKeyOf(m) === active.id);
+        const newIndex = mapsByFolder[sourceKey].findIndex((m) => mapKeyOf(m) === over.id);
+        if (oldIndex === -1 || newIndex === -1) return;
 
-                if (oldIndex !== -1 && newIndex !== -1) {
-                    const newMaps = arrayMove([...mapsByFolder[sourceFolder]], oldIndex, newIndex);
-                    setMapsByFolder({
-                        ...mapsByFolder,
-                        [sourceFolder]: newMaps
-                    });
-                    const folderKey = sourceFolder === 'root' ? null : sourceFolder;
-                    try {
-                        const response = await fetch(`${getApiUrl()}/maps/order`, {
-                            method: 'PUT',
-                            headers: authHeaders(),
-                            body: JSON.stringify({
-                                folder: folderKey,
-                                filenames: newMaps.map((m) => m.name),
-                            }),
-                        });
-                        if (!response.ok) throw new Error('Failed to save order');
-                    } catch (error) {
-                        console.error(error);
-                        toast({
-                            title: 'Error',
-                            description: 'Failed to save map order. Reloading…',
-                            variant: 'destructive',
-                        });
-                        refreshData();
-                    }
-                }
-            }
+        const newMaps = arrayMove([...mapsByFolder[sourceKey]], oldIndex, newIndex);
+        setMapsByFolder({ ...mapsByFolder, [sourceKey]: newMaps });
+        try {
+            const response = await fetch(`${getApiUrl()}/maps/order`, {
+                method: 'PUT',
+                headers: authHeaders(),
+                body: JSON.stringify({
+                    folder: sourceFolder,
+                    filenames: newMaps.map((m) => m.name),
+                }),
+            });
+            if (!response.ok) throw new Error('Failed to save order');
+        } catch (error) {
+            console.error(error);
+            toast({
+                title: 'Error',
+                description: 'Failed to save map order. Reloading…',
+                variant: 'destructive',
+            });
+            refreshData();
         }
     };
-
-    const renderFolderTree = (parent: string | null = null, level: number = 0) => {
-        const childFolders = filteredFolders.filter(f => f.parent === parent);
-
-        return childFolders.map(folder => (
-            <div key={folder.path}>
-                <DroppableFolder
-                    folder={folder}
-                    level={level}
-                    isExpanded={expandedFolders.has(folder.path)}
-                    onToggle={() => toggleFolder(folder.path)}
-                    onAddSubfolder={() => {
-                        setParentFolder(folder.path);
-                        setIsCreateFolderOpen(true);
-                    }}
-                    onDelete={() => confirmDeleteFolder(folder)}
-                    onRename={() => {
-                        setFolderToRename(folder);
-                        setRenameFolderName(folder.name);
-                        setIsRenameFolderOpen(true);
-                    }}
-                    onUpload={() => {
-                        setUploadFolder(folder.path);
-                        setIsUploadOpen(true);
-                    }}
-                />
-
-                {expandedFolders.has(folder.path) && (
-                    <>
-                        {renderFolderTree(folder.path, level + 1)}
-                        <SortableContext
-                            items={(filteredMapsByFolder[folder.path] || []).map(map => map.name)}
-                            strategy={verticalListSortingStrategy}
-                        >
-                            {(filteredMapsByFolder[folder.path] || []).map((map) =>
-                                renderMapItem(map, folder.path, level + 1)
-                            )}
-                        </SortableContext>
-                    </>
-                )}
-            </div>
-        ));
-    };
-
-    const { setNodeRef: setRootNodeRef, isOver: isRootOver } = useDroppable({
-        id: 'root',
-        data: {
-            type: 'folder',
-            folderPath: 'root',
-            accepts: 'map'
-        }
-    });
 
     const confirmDeleteFolder = (folder: FolderItem) => {
         setItemToDelete({ type: 'folder', name: folder.name, path: folder.path });
         setDeleteConfirmOpen(true);
     };
 
-    const confirmDeleteMap = (mapName: string) => {
-        setItemToDelete({ type: 'map', name: mapName });
+    const confirmDeleteMap = (map: MapData) => {
+        setItemToDelete({
+            type: 'map',
+            name: map.name,
+            folder: map.folder ?? null,
+        });
         setDeleteConfirmOpen(true);
     };
 
     const executeDelete = async () => {
         if (!itemToDelete) return;
-
         try {
             if (itemToDelete.type === 'folder') {
                 await handleDeleteFolder(itemToDelete.path || itemToDelete.name);
             } else {
-                await handleDeleteMap(itemToDelete.name);
+                await handleDeleteMap({
+                    name: itemToDelete.name,
+                    folder: itemToDelete.folder,
+                    data: {
+                        position: { x: 0, y: 0 },
+                        scale: 1,
+                        rotation: 0,
+                        isHidden: false,
+                    },
+                });
             }
-        } catch (error) {
-            console.error(`Error deleting ${itemToDelete.type}:`, error);
         } finally {
             setDeleteConfirmOpen(false);
             setItemToDelete(null);
         }
     };
 
-    const renderMapItem = (map: MapData, folder: string | null, level: number) => (
-        <SortableMapItem
-            key={map.name}
-            map={map}
-            folder={folder}
-            level={level}
-            isSelected={selectedMapNames.has(map.name)}
-            onToggleSelect={toggleMapSelection}
-            onRename={handleRenameMap}
-            onDelete={confirmDeleteMap}
-        />
-    );
+    const renderFolderTree = (parent: string | null = null, level: number = 0): React.ReactNode => {
+        const childFolders = filteredFolders.filter((f) =>
+            parent === null
+                ? f.parent === null || f.parent === ''
+                : f.parent === parent
+        );
+        return childFolders.map((folder) => {
+            const hasSubfolders = filteredFolders.some((f) => f.parent === folder.path);
+            return (
+                <div key={folder.path}>
+                    <DroppableFolder
+                        folder={folder}
+                        level={level}
+                        isExpanded={expandedFolders.has(folder.path)}
+                        isSelected={selectedFolder === folder.path}
+                        hasSubfolders={hasSubfolders}
+                        onToggle={() => toggleFolder(folder.path)}
+                        onSelect={() => setSelectedFolder(folder.path)}
+                        onAddSubfolder={() => {
+                            setParentFolder(folder.path);
+                            setIsCreateFolderOpen(true);
+                        }}
+                        onDelete={() => confirmDeleteFolder(folder)}
+                        onRename={() => {
+                            setFolderToRename(folder);
+                            setRenameFolderName(folder.name);
+                            setIsRenameFolderOpen(true);
+                        }}
+                        onUpload={() => {
+                            setUploadFolder(folder.path);
+                            setIsUploadOpen(true);
+                        }}
+                    />
+                    {hasSubfolders &&
+                        expandedFolders.has(folder.path) &&
+                        renderFolderTree(folder.path, level + 1)}
+                </div>
+            );
+        });
+    };
 
-    // Custom dropAnimation with proper positioning
+    const { setNodeRef: setRootNodeRef, isOver: isRootOver } = useDroppable({
+        id: 'root',
+        data: { type: 'folder', folderPath: 'root', accepts: 'map' },
+    });
+
     const dropAnimation = {
         sideEffects: defaultDropAnimationSideEffects({
-            styles: {
-                active: {
-                    opacity: '0.5',
-                },
-            },
+            styles: { active: { opacity: '0.5' } },
         }),
     };
 
+    const folderLabel =
+        query
+            ? `Search results (${gridMaps.length})`
+            : selectedFolder
+              ? selectedFolder
+              : `Root (${gridMaps.length})`;
+
     return (
         <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-            <DialogContent className="sm:max-w-[90vw] max-h-[90vh]">
-                <DialogHeader>
-                    <DialogTitle>Map Management</DialogTitle>
+            <DialogContent className="!flex w-[98vw] max-w-[98vw] sm:max-w-[98vw] h-[96vh] max-h-[96vh] flex-col gap-3 overflow-hidden p-4 sm:p-6">
+                <DialogHeader className="shrink-0">
+                    <DialogTitle>Map Library</DialogTitle>
                     <DialogDescription>
-                        Manage your maps and folders
+                        Browse folders and select maps with previews to add to the scene
                     </DialogDescription>
                 </DialogHeader>
 
-                <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-3 min-h-0 flex-1 overflow-hidden">
                     <div className="relative">
                         <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                         <Input
@@ -1005,6 +1003,7 @@ export const MapManagement: React.FC<MapManagementProps> = ({
                             className="pl-8"
                         />
                     </div>
+
                     <div className="flex flex-wrap justify-between items-center gap-2">
                         <div className="flex flex-wrap gap-2">
                             <Button
@@ -1019,12 +1018,11 @@ export const MapManagement: React.FC<MapManagementProps> = ({
                                 <FolderPlus className="h-4 w-4" />
                                 New Folder
                             </Button>
-
                             <Button
                                 variant="outline"
                                 size="sm"
                                 onClick={() => {
-                                    setUploadFolder(null);
+                                    setUploadFolder(selectedFolder);
                                     setIsUploadOpen(true);
                                 }}
                                 className="gap-2"
@@ -1033,13 +1031,12 @@ export const MapManagement: React.FC<MapManagementProps> = ({
                                 Upload Maps
                             </Button>
                         </div>
-
                         <Button
                             size="sm"
-                            disabled={selectedMapNames.size === 0}
+                            disabled={selectedMapKeys.size === 0}
                             onClick={handleAddToScene}
                         >
-                            Add to scene ({selectedMapNames.size})
+                            Add to scene ({selectedMapKeys.size})
                         </Button>
                     </div>
 
@@ -1050,102 +1047,123 @@ export const MapManagement: React.FC<MapManagementProps> = ({
                         onDragOver={handleDragOver}
                         onDragEnd={handleDragEnd}
                         modifiers={[
-                            // This modifier will adjust the overlay position to be at the cursor
-                            // by offsetting its center point
                             ({ activatorEvent, transform }) => {
                                 if (activatorEvent && 'clientX' in activatorEvent) {
-                                    const offsetX = 20; // Adjust if needed
-                                    const offsetY = 10; // Adjust if needed
                                     return {
                                         ...transform,
-                                        x: transform.x - offsetX,
-                                        y: transform.y - offsetY,
+                                        x: transform.x - 20,
+                                        y: transform.y - 10,
                                     };
                                 }
                                 return transform;
-                            }
+                            },
                         ]}
                     >
                         <div
-                            ref={setRootNodeRef}
-                            className={cn(
-                                "border rounded-md p-2 max-h-[60vh] overflow-y-auto",
-                                isRootOver ? "bg-blue-500/20 border-blue-500" : "border-zinc-800"
-                            )}
+                            ref={splitPaneRef}
+                            className="flex min-h-0 flex-1 overflow-hidden"
                         >
-                            {/* Render all top-level folders first */}
-                            {filteredFolders
-                                .filter(folder => folder.parent === null || folder.parent === "")
-                                .map(folder => (
-                                    <div key={folder.path}>
-                                        <DroppableFolder
-                                            folder={folder}
-                                            level={0}
-                                            isExpanded={expandedFolders.has(folder.path)}
-                                            onToggle={() => toggleFolder(folder.path)}
-                                            onAddSubfolder={() => {
-                                                setParentFolder(folder.path);
-                                                setIsCreateFolderOpen(true);
-                                            }}
-                                            onDelete={() => confirmDeleteFolder(folder)}
-                                            onRename={() => {
-                                                setFolderToRename(folder);
-                                                setRenameFolderName(folder.name);
-                                                setIsRenameFolderOpen(true);
-                                            }}
-                                            onUpload={() => {
-                                                setUploadFolder(folder.path);
-                                                setIsUploadOpen(true);
-                                            }}
-                                        />
-
-                                        {expandedFolders.has(folder.path) && (
-                                            <>
-                                                {/* Sub-folders */}
-                                                {renderFolderTree(folder.path, 1)}
-
-                                                {/* Maps in this folder */}
-                                                <SortableContext
-                                                    items={(filteredMapsByFolder[folder.path] || []).map(map => map.name)}
-                                                    strategy={verticalListSortingStrategy}
-                                                >
-                                                    {(filteredMapsByFolder[folder.path] || []).map((map) =>
-                                                        renderMapItem(map, folder.path, 1)
-                                                    )}
-                                                </SortableContext>
-                                            </>
-                                        )}
-                                    </div>
-                                ))}
-
-                            {/* Root level maps */}
-                            <SortableContext
-                                items={(filteredMapsByFolder['root'] || []).map(map => map.name)}
-                                strategy={verticalListSortingStrategy}
-                            >
-                                {(filteredMapsByFolder['root'] || []).map((map) =>
-                                    renderMapItem(map, null, 0)
+                            <div
+                                ref={setRootNodeRef}
+                                style={{ width: sidebarWidth }}
+                                className={cn(
+                                    'shrink-0 border rounded-md p-2 overflow-y-auto',
+                                    isRootOver
+                                        ? 'bg-blue-500/20 border-blue-500'
+                                        : 'border-zinc-800'
                                 )}
-                            </SortableContext>
+                            >
+                                <button
+                                    type="button"
+                                    className={cn(
+                                        'w-full text-left text-sm rounded-md px-2 py-1.5 mb-1',
+                                        selectedFolder === null
+                                            ? 'bg-accent/30 ring-1 ring-border'
+                                            : 'hover:bg-muted/50'
+                                    )}
+                                    onClick={() => setSelectedFolder(null)}
+                                >
+                                    All root maps
+                                </button>
+                                {renderFolderTree(null, 0)}
+                            </div>
+
+                            <div
+                                role="separator"
+                                aria-orientation="vertical"
+                                aria-label="Resize folder sidebar"
+                                aria-valuenow={Math.round(sidebarWidth)}
+                                aria-valuemin={SIDEBAR_MIN}
+                                aria-valuemax={SIDEBAR_MAX}
+                                tabIndex={0}
+                                className={cn(
+                                    'group relative w-2 shrink-0 cursor-col-resize',
+                                    'flex items-stretch justify-center',
+                                    isResizingSidebar && 'bg-primary/20'
+                                )}
+                                onPointerDown={(e) => {
+                                    e.preventDefault();
+                                    setIsResizingSidebar(true);
+                                }}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'ArrowLeft') {
+                                        e.preventDefault();
+                                        setSidebarWidth((w) => Math.max(SIDEBAR_MIN, w - 16));
+                                    } else if (e.key === 'ArrowRight') {
+                                        e.preventDefault();
+                                        setSidebarWidth((w) => Math.min(SIDEBAR_MAX, w + 16));
+                                    }
+                                }}
+                            >
+                                <div
+                                    className={cn(
+                                        'w-px self-stretch bg-zinc-700 transition-colors',
+                                        'group-hover:bg-zinc-400',
+                                        isResizingSidebar && 'bg-primary'
+                                    )}
+                                />
+                            </div>
+
+                            <div className="flex-1 min-w-0 border border-zinc-800 rounded-md p-3 overflow-y-auto">
+                                <p className="text-xs text-zinc-500 mb-3 truncate" title={folderLabel}>
+                                    {folderLabel}
+                                </p>
+                                <SortableContext
+                                    items={gridMaps.map((m) => mapKeyOf(m))}
+                                    strategy={rectSortingStrategy}
+                                >
+                                    {gridMaps.length === 0 ? (
+                                        <p className="text-sm text-zinc-500 py-8 text-center">
+                                            No maps in this folder
+                                        </p>
+                                    ) : (
+                                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+                                            {gridMaps.map((map) => (
+                                                <SortableMapCard
+                                                    key={mapKeyOf(map)}
+                                                    map={map}
+                                                    isSelected={selectedMapKeys.has(mapKeyOf(map))}
+                                                    showFolderBreadcrumb={Boolean(query)}
+                                                    onToggleSelect={toggleMapSelection}
+                                                    onRename={handleRenameMap}
+                                                    onDelete={confirmDeleteMap}
+                                                />
+                                            ))}
+                                        </div>
+                                    )}
+                                </SortableContext>
+                            </div>
                         </div>
 
                         <DragOverlayWrapper>
-                            <DragOverlay
-                                dropAnimation={dropAnimation}
-                                style={{
-                                    cursor: 'grabbing',
-                                }}
-                            >
+                            <DragOverlay dropAnimation={dropAnimation} style={{ cursor: 'grabbing' }}>
                                 {activeId && activeMap ? (
-                                    <SortableMapItem
-                                        key={activeMap.name}
+                                    <SortableMapCard
                                         map={activeMap}
-                                        folder={activeMap.folder ?? null}
-                                        level={0}
                                         isSelected={false}
                                         onToggleSelect={() => {}}
-                                        onRename={handleRenameMap}
-                                        onDelete={confirmDeleteMap}
+                                        onRename={() => {}}
+                                        onDelete={() => {}}
                                         dragOverlay
                                     />
                                 ) : null}
@@ -1161,14 +1179,11 @@ export const MapManagement: React.FC<MapManagementProps> = ({
                 </DialogFooter>
             </DialogContent>
 
-            {/* Create Folder Dialog */}
             <Dialog open={isCreateFolderOpen} onOpenChange={setIsCreateFolderOpen}>
                 <DialogContent>
                     <DialogHeader>
                         <DialogTitle>Create New Folder</DialogTitle>
-                        <DialogDescription>
-                            Enter a name for the new folder
-                        </DialogDescription>
+                        <DialogDescription>Enter a name for the new folder</DialogDescription>
                     </DialogHeader>
                     <Input
                         value={newFolderName}
@@ -1179,9 +1194,7 @@ export const MapManagement: React.FC<MapManagementProps> = ({
                         <Button variant="outline" onClick={() => setIsCreateFolderOpen(false)}>
                             Cancel
                         </Button>
-                        <Button onClick={handleCreateFolder}>
-                            Create
-                        </Button>
+                        <Button onClick={handleCreateFolder}>Create</Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
@@ -1192,7 +1205,6 @@ export const MapManagement: React.FC<MapManagementProps> = ({
                 targetFolder={uploadFolder}
                 onComplete={handleUploadComplete}
             />
-
 
             <Dialog open={isRenameFolderOpen} onOpenChange={setIsRenameFolderOpen}>
                 <DialogContent>
@@ -1216,7 +1228,6 @@ export const MapManagement: React.FC<MapManagementProps> = ({
                 </DialogContent>
             </Dialog>
 
-            {/* Delete Confirmation Dialog */}
             <Dialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
                 <DialogContent className="sm:max-w-[425px]">
                     <DialogHeader>
@@ -1231,7 +1242,7 @@ export const MapManagement: React.FC<MapManagementProps> = ({
                         <Button variant="outline" onClick={() => setDeleteConfirmOpen(false)}>
                             Cancel
                         </Button>
-                        <Button variant="destructive" onClick={executeDelete}>
+                        <Button variant="destructive" onClick={() => void executeDelete()}>
                             Delete
                         </Button>
                     </DialogFooter>
@@ -1239,4 +1250,4 @@ export const MapManagement: React.FC<MapManagementProps> = ({
             </Dialog>
         </Dialog>
     );
-}; 
+};

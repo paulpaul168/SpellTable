@@ -96,6 +96,12 @@ import { useAuth } from '@/contexts/AuthContext';
 import { authService } from '@/services/auth';
 import {getApiUrl} from "@/utils/api";
 import {MonsterManagementDialog} from "@/components/MonsterManagementDialog";
+import {
+    mapKeyOf,
+    normalizeActiveMapId,
+    sameMap,
+    type MapIdentity,
+} from '@/utils/mapUrls';
 
 function withMigratedAoEMarkers(
     scene: SceneType,
@@ -150,26 +156,29 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         startSharing,
         stopSharing,
     } = useScreenSharePublisher();
-    const [scene, setScene] = useState<SceneType>({
-        id: initialScene?.id || 'default',
-        name: initialScene?.name || 'Default Scene',
-        maps: initialScene?.maps || [],
-        activeMapId: initialScene?.activeMapId || null,
-        gridSettings: initialScene?.gridSettings || {
-            showGrid: true,
-            gridSize: 50,
-            useFixedGrid: true,
-            gridCellsX: 18,
-            gridCellsY: 32
-        },
-        initiativeOrder: initialScene?.initiativeOrder || [],
-        encounterHistory: initialScene?.encounterHistory || [],
-        showCurrentPlayer: true,
-        aoeMarkers: initialScene?.aoeMarkers || [],
-        fogOfWar: initialScene?.fogOfWar || [],
-        images: initialScene?.images || [],
-        sortOrder: initialScene?.sortOrder,
-        folder: initialScene?.folder,
+    const [scene, setScene] = useState<SceneType>(() => {
+        const maps = initialScene?.maps || [];
+        return {
+            id: initialScene?.id || 'default',
+            name: initialScene?.name || 'Default Scene',
+            maps,
+            activeMapId: normalizeActiveMapId(initialScene?.activeMapId || null, maps),
+            gridSettings: initialScene?.gridSettings || {
+                showGrid: true,
+                gridSize: 50,
+                useFixedGrid: true,
+                gridCellsX: 18,
+                gridCellsY: 32
+            },
+            initiativeOrder: initialScene?.initiativeOrder || [],
+            encounterHistory: initialScene?.encounterHistory || [],
+            showCurrentPlayer: true,
+            aoeMarkers: initialScene?.aoeMarkers || [],
+            fogOfWar: initialScene?.fogOfWar || [],
+            images: initialScene?.images || [],
+            sortOrder: initialScene?.sortOrder,
+            folder: initialScene?.folder,
+        };
     });
     const [connectionStatus, setConnectionStatus] = useState('connecting');
     const [isUploadOpen, setIsUploadOpen] = useState(false);
@@ -268,15 +277,18 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
 
                 if (currentActiveMapId && currentActiveMapId !== incomingScene.activeMapId) {
                     const hasCurrentMapInIncoming = incomingScene.maps.some(
-                        (m) => m.name === currentActiveMapId,
+                        (m) =>
+                            mapKeyOf(m) === currentActiveMapId ||
+                            m.name === currentActiveMapId,
                     );
 
                     if (!hasCurrentMapInIncoming) {
                         const currentScene = sceneRef.current;
                         const potentialRenamedMap = currentScene.maps.find(
                             (m) =>
-                                !incomingScene.maps.some((im) => im.name === m.name) &&
-                                m.name === currentActiveMapId,
+                                !incomingScene.maps.some((im) => sameMap(im, m)) &&
+                                (mapKeyOf(m) === currentActiveMapId ||
+                                    m.name === currentActiveMapId),
                         );
 
                         if (potentialRenamedMap) {
@@ -285,9 +297,15 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                     }
                 }
 
+                const maps = data.scene.maps || [];
                 setScene(
                     applySceneWithAoEMigration({
                         ...data.scene,
+                        maps,
+                        activeMapId: normalizeActiveMapId(
+                            data.scene.activeMapId,
+                            maps,
+                        ),
                         gridSettings: data.scene.gridSettings || {
                             showGrid: true,
                             gridSize: 50
@@ -335,7 +353,7 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
             applyScenePatch(
                 (prev) => ({
                     ...prev,
-                    maps: prev.maps.map((m) => (m.name === updatedMap.name ? updatedMap : m)),
+                    maps: prev.maps.map((m) => (sameMap(m, updatedMap) ? updatedMap : m)),
                 }),
                 options,
             );
@@ -370,18 +388,29 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         };
     };
 
-    const addMapsToScene = async (mapNames: string[]) => {
-        const uniqueNames = [...new Set(mapNames.filter(Boolean))];
-        if (uniqueNames.length === 0) return;
+    const addMapsToScene = async (entries: MapIdentity[]) => {
+        const uniqueEntries: MapIdentity[] = [];
+        const seen = new Set<string>();
+        for (const entry of entries) {
+            if (!entry?.name) continue;
+            const key = mapKeyOf(entry);
+            if (seen.has(key)) continue;
+            seen.add(key);
+            uniqueEntries.push({
+                name: entry.name,
+                folder: entry.folder ?? null,
+            });
+        }
+        if (uniqueEntries.length === 0) return;
 
-        const namesToAdd = uniqueNames.filter(
-            (name) => !scene.maps.some((m) => m.name === name)
+        const entriesToAdd = uniqueEntries.filter(
+            (entry) => !scene.maps.some((m) => sameMap(m, entry))
         );
 
         try {
             let mapsToAppend: MapData[] = [];
 
-            if (namesToAdd.length > 0) {
+            if (entriesToAdd.length > 0) {
                 const API_BASE_URL = getApiUrl();
                 const listResponse = await fetch(`${API_BASE_URL}/maps/list`, {
                     headers: { ...authService.getAuthHeader() },
@@ -389,17 +418,20 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                 if (!listResponse.ok) throw new Error('Failed to fetch map list');
 
                 const listData = await listResponse.json();
-                const libraryMaps: { name: string; folder?: string | null }[] =
-                    listData.maps || [];
+                const libraryMaps: MapIdentity[] = listData.maps || [];
 
                 const notFound: string[] = [];
-                for (const mapName of namesToAdd) {
-                    const mapInfo = libraryMaps.find((m) => m.name === mapName);
+                for (const entry of entriesToAdd) {
+                    const mapInfo = libraryMaps.find((m) => sameMap(m, entry));
                     if (!mapInfo) {
-                        notFound.push(mapName);
+                        notFound.push(mapKeyOf(entry));
                         continue;
                     }
-                    mapsToAppend.push(createMapDataForScene(mapName, mapInfo));
+                    mapsToAppend.push(
+                        createMapDataForScene(mapInfo.name, {
+                            folder: mapInfo.folder ?? null,
+                        })
+                    );
                 }
 
                 if (notFound.length > 0) {
@@ -412,11 +444,13 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                 }
             }
 
-            const activeMapId = uniqueNames[uniqueNames.length - 1];
+            const last = uniqueEntries[uniqueEntries.length - 1];
+            const activeMapId = mapKeyOf(last);
+            const nextMaps = [...scene.maps, ...mapsToAppend];
             const updatedScene = {
                 ...scene,
-                maps: [...scene.maps, ...mapsToAppend],
-                activeMapId,
+                maps: nextMaps,
+                activeMapId: normalizeActiveMapId(activeMapId, nextMaps) ?? activeMapId,
             };
 
             setScene(updatedScene);
@@ -443,12 +477,12 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         }
     };
 
-    const handleMapsAdd = (mapNames: string[]) => {
-        void addMapsToScene(mapNames);
+    const handleMapsAdd = (entries: MapIdentity[]) => {
+        void addMapsToScene(entries);
     };
 
-    const handleMapSelect = async (mapName: string | null) => {
-        if (!mapName) {
+    const handleMapSelect = async (mapId: string | null) => {
+        if (!mapId) {
             const updatedScene = {
                 ...scene,
                 activeMapId: null,
@@ -458,12 +492,39 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
             return;
         }
 
-        await addMapsToScene([mapName]);
+        const existing = scene.maps.find(
+            (m) => mapKeyOf(m) === mapId || m.name === mapId
+        );
+        if (existing) {
+            const key = mapKeyOf(existing);
+            const updatedScene = {
+                ...scene,
+                activeMapId: key,
+            };
+            setScene(updatedScene);
+            websocketService.sendSceneUpdate(updatedScene);
+            return;
+        }
+
+        // Treat as mapKey or bare name from library
+        const slash = mapId.lastIndexOf('/');
+        if (slash > 0) {
+            await addMapsToScene([
+                { folder: mapId.slice(0, slash), name: mapId.slice(slash + 1) },
+            ]);
+        } else {
+            await addMapsToScene([{ name: mapId, folder: null }]);
+        }
     };
 
     const handleUpload = async (results: MapUploadCompleteResult[]) => {
         if (results.length === 0) return;
-        await addMapsToScene(results.map((r) => r.filename));
+        await addMapsToScene(
+            results.map((r) => ({
+                name: r.filename,
+                folder: r.folder ?? null,
+            }))
+        );
     };
 
     const buildScenePayload = (
@@ -795,14 +856,14 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         }
     };
 
-    const handleMapVisibilityToggle = (mapName: string) => {
+    const handleMapVisibilityToggle = (mapId: string) => {
         const updatedScene = {
             ...scene,
-            maps: scene.maps.map(m =>
-                m.name === mapName
+            maps: scene.maps.map((m) =>
+                mapKeyOf(m) === mapId
                     ? { ...m, data: { ...m.data, isHidden: !m.data.isHidden } }
                     : m
-            )
+            ),
         };
         setScene(updatedScene);
         websocketService.sendSceneUpdate(updatedScene);
@@ -817,11 +878,11 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         websocketService.sendSceneUpdate(updatedScene);
     };
 
-    const handleDeleteMap = (mapName: string) => {
+    const handleDeleteMap = (mapId: string) => {
         const updatedScene = {
             ...scene,
-            maps: scene.maps.filter(m => m.name !== mapName),
-            activeMapId: scene.activeMapId === mapName ? null : scene.activeMapId
+            maps: scene.maps.filter((m) => mapKeyOf(m) !== mapId),
+            activeMapId: scene.activeMapId === mapId ? null : scene.activeMapId,
         };
         setScene(updatedScene);
         websocketService.sendSceneUpdate(updatedScene);
@@ -1062,29 +1123,37 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
             const data = await response.json();
             const availableMaps = data.maps || [];
 
-            // Only update existing maps with folder information, don't add new ones
-            const updatedMaps = scene.maps.map(currentMap => {
-                const matchingMap = availableMaps.find((m: { name: string, folder?: string }) =>
-                    m.name === currentMap.name
+            // Prefer exact folder+name match; fall back to unique name match for legacy refs
+            const updatedMaps = scene.maps.map((currentMap) => {
+                const exact = availableMaps.find((m: MapIdentity) =>
+                    sameMap(m, currentMap)
                 );
-
-                if (matchingMap) {
-                    return {
-                        ...currentMap,
-                        folder: matchingMap.folder
-                    };
+                if (exact) {
+                    return { ...currentMap, folder: exact.folder ?? undefined };
+                }
+                const byName = availableMaps.filter(
+                    (m: MapIdentity) => m.name === currentMap.name
+                );
+                if (byName.length === 1) {
+                    return { ...currentMap, folder: byName[0].folder ?? undefined };
                 }
                 return currentMap;
             });
 
-            // Remove maps that no longer exist on the backend
-            const finalMaps = updatedMaps.filter(map =>
-                availableMaps.some((m: { name: string }) => m.name === map.name)
+            const finalMaps = updatedMaps.filter((map) =>
+                availableMaps.some(
+                    (m: MapIdentity) =>
+                        sameMap(m, map) ||
+                        (m.name === map.name &&
+                            availableMaps.filter((x: MapIdentity) => x.name === map.name)
+                                .length === 1)
+                )
             );
 
             const updatedScene = {
                 ...scene,
-                maps: finalMaps
+                maps: finalMaps,
+                activeMapId: normalizeActiveMapId(scene.activeMapId, finalMaps),
             };
 
             setScene(updatedScene);
@@ -1106,74 +1175,61 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         }
     };
 
-    // Add a new function to handle map renaming and reference updates
-    const handleMapRename = async (oldName: string, newName: string) => {
-        console.log(`Handling map rename from "${oldName}" to "${newName}" in scene component`);
+    // Handle map renaming and reference updates (oldKey/newKey are mapKey strings)
+    const handleMapRename = async (oldKey: string, newKey: string) => {
+        console.log(`Handling map rename from "${oldKey}" to "${newKey}" in scene component`);
 
-        // Check if the map exists in the current scene
-        if (scene.maps.some(m => m.name === oldName)) {
-            console.log(`Updating references from "${oldName}" to "${newName}" in current scene`);
-
+        if (scene.maps.some((m) => mapKeyOf(m) === oldKey || m.name === oldKey)) {
             try {
-                // Update maps array
-                const updatedMaps = scene.maps.map(map => {
-                    if (map.name === oldName) {
-                        console.log(`Found map to rename: ${map.name}`);
-                        return {
-                            ...map,
-                            name: newName
-                        };
+                const updatedMaps = scene.maps.map((map) => {
+                    if (mapKeyOf(map) === oldKey || map.name === oldKey) {
+                        const slash = newKey.lastIndexOf('/');
+                        if (slash > 0) {
+                            return {
+                                ...map,
+                                folder: newKey.slice(0, slash),
+                                name: newKey.slice(slash + 1),
+                            };
+                        }
+                        return { ...map, folder: undefined, name: newKey };
                     }
                     return map;
                 });
 
-                // Update activeMapId if necessary
-                const updatedActiveMapId = scene.activeMapId === oldName
-                    ? newName
-                    : scene.activeMapId;
+                const updatedActiveMapId =
+                    scene.activeMapId === oldKey || scene.activeMapId === oldKey.split('/').pop()
+                        ? newKey
+                        : normalizeActiveMapId(scene.activeMapId, updatedMaps);
 
-                console.log(`Updated maps:`, updatedMaps);
-                console.log(`Updated activeMapId: ${updatedActiveMapId}`);
-
-                // Create updated scene with a unique timestamp to ensure it's seen as a new update
                 const updatedScene = {
                     ...scene,
                     maps: updatedMaps,
                     activeMapId: updatedActiveMapId,
-                    _lastUpdated: Date.now() // Add timestamp to force update
+                    _lastUpdated: Date.now(),
                 };
 
-                // Update scene state and broadcast changes
                 setScene(updatedScene);
-
-                // Wait before sending websocket update to ensure state is updated
-                await new Promise(resolve => setTimeout(resolve, 50));
-
-                // Send websocket update
+                await new Promise((resolve) => setTimeout(resolve, 50));
                 websocketService.sendSceneUpdate(updatedScene);
 
-                // Mark this scene as having a pending rename operation
-                const pendingRename = { oldName, newName, timestamp: Date.now() };
+                const pendingRename = { oldName: oldKey, newName: newKey, timestamp: Date.now() };
                 console.log(`Setting pending rename operation:`, pendingRename);
 
-                // Add a safety delay to prevent race conditions with other components
                 setTimeout(() => {
-                    // Check if the scene still has the updated map
                     const currentMaps = scene.maps || [];
-                    const hasUpdatedMap = currentMaps.some(m => m.name === newName);
-                    const stillHasOldMap = currentMaps.some(m => m.name === oldName);
+                    const hasUpdatedMap = currentMaps.some((m) => mapKeyOf(m) === newKey);
+                    const stillHasOldMap = currentMaps.some((m) => mapKeyOf(m) === oldKey);
 
                     if (!hasUpdatedMap && stillHasOldMap) {
-                        console.log("Re-applying map rename - scene has reverted to old state");
-                        // If scene reverted, apply the update again
+                        console.log('Re-applying map rename - scene has reverted to old state');
                         setScene(updatedScene);
                         websocketService.sendSceneUpdate(updatedScene);
                     }
                 }, 500);
 
                 toast({
-                    title: "Map References Updated",
-                    description: `Updated references to map "${newName}" in the current scene`,
+                    title: 'Map References Updated',
+                    description: `Updated references to map "${newKey.split('/').pop()}" in the current scene`,
                     duration: 3000,
                 });
             } catch (error) {
@@ -1186,7 +1242,7 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                 });
             }
         } else {
-            console.log(`Map "${oldName}" not found in current scene - no updates needed`);
+            console.log(`Map "${oldKey}" not found in current scene - no updates needed`);
         }
     };
 
@@ -1554,13 +1610,16 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                         .filter(map => !hideInvisibleMaps || !map.data.isHidden)
                         .map((map, index) => {
                             // Calculate z-index: active map gets highest, others get normal stacking
-                            const isActive = map.name === scene.activeMapId;
+                            const mapId = mapKeyOf(map);
+                            const isActive =
+                                mapId === scene.activeMapId ||
+                                map.name === scene.activeMapId;
                             const baseZIndex = (scene.maps?.length || 0) - index;
                             const zIndex = isActive ? (scene.maps?.length || 0) + 1 : baseZIndex;
 
                             return (
                                 <Map
-                                    key={map.name}
+                                    key={mapId}
                                     map={map}
                                     isActive={isActive}
                                     onUpdate={handleMapUpdate}

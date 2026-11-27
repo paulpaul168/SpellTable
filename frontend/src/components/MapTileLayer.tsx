@@ -1,7 +1,7 @@
 'use client';
 
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getApiUrl } from '@/utils/api';
+import { mapUrls } from '@/utils/mapUrls';
 
 export interface MapTileMeta {
     width: number;
@@ -37,32 +37,6 @@ interface VisibleTile {
     width: number;
     height: number;
     url: string;
-}
-
-function encodeMapPath(folder: string | null | undefined, name: string): string {
-    const cleanedFolder = folder?.replace(/^\/+/, '') ?? '';
-    if (cleanedFolder) {
-        // Encode each folder segment so slashes stay as path separators
-        const encodedFolder = cleanedFolder
-            .split('/')
-            .map((seg) => encodeURIComponent(seg))
-            .join('/');
-        return `${encodedFolder}/${encodeURIComponent(name)}`;
-    }
-    return encodeURIComponent(name);
-}
-
-function mapUrls(folder: string | null | undefined, name: string) {
-    const path = encodeMapPath(folder, name);
-    const base = getApiUrl();
-    return {
-        path,
-        meta: `${base}/maps/tiles/meta/${path}`,
-        overview: `${base}/maps/tiles/overview/${path}`,
-        original: `${base}/maps/file/${path}`,
-        tile: (z: number, x: number, y: number) =>
-            `${base}/maps/tiles/${z}/${x}/${y}/${path}`,
-    };
 }
 
 function pickZoom(meta: MapTileMeta, effectiveScale: number): number {
