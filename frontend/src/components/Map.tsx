@@ -4,6 +4,54 @@ import { EyeOff } from 'lucide-react';
 import { createThrottledLiveSync, type LiveSyncOptions } from '@/utils/liveSync';
 import { MapTileLayer } from '@/components/MapTileLayer';
 
+const MAP_MIN_SCALE = 0.1;
+const MAP_DEFAULT_MAX_SCALE = 5;
+const MAP_ZOOM_STEP = 0.05;
+const MAP_ZOOM_STEP_FINE = 0.01;
+const MAP_ROTATE_STEP = 5;
+const MAP_ROTATE_STEP_FINE = 1;
+
+/** Invert CSS `rotate(R) scale(S)` with top-left origin (matches MapTileLayer). */
+function screenToMapLocal(
+    sx: number,
+    sy: number,
+    offsetX: number,
+    offsetY: number,
+    scale: number,
+    rotationDeg: number,
+): { x: number; y: number } {
+    const rad = (rotationDeg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const dx = sx - offsetX;
+    const dy = sy - offsetY;
+    const invScale = 1 / Math.max(scale, 1e-6);
+    return {
+        x: (dx * cos + dy * sin) * invScale,
+        y: (-dx * sin + dy * cos) * invScale,
+    };
+}
+
+/** Forward CSS `rotate(R) scale(S)` with top-left origin → screen point. */
+function mapLocalToScreen(
+    lx: number,
+    ly: number,
+    offsetX: number,
+    offsetY: number,
+    scale: number,
+    rotationDeg: number,
+): { x: number; y: number } {
+    const rad = (rotationDeg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const sx = lx * scale;
+    const sy = ly * scale;
+    return {
+        x: offsetX + cos * sx - sin * sy,
+        y: offsetY + sin * sx + cos * sy,
+    };
+}
+
 interface MapProps {
     map: MapData;
     isActive: boolean;
@@ -18,6 +66,8 @@ interface MapProps {
         gridCellsX?: number;
         gridCellsY?: number;
         mapsLocked?: boolean;
+        mapMaxScale?: number;
+        mapZoomFine?: boolean;
     };
     onOpenAoEPalette?: () => void;
 }
@@ -321,31 +371,76 @@ export const Map = memo(function Map({
         window.addEventListener('keydown', handleKeyDown);
     };
 
-    // Handle wheel events for scaling and rotation
+    // Handle wheel events for scaling and rotation (pivot under cursor)
     const handleWheel = (e: React.WheelEvent) => {
         if (!isActive || isViewerMode || mapsLocked) return;
 
         e.preventDefault();
 
-        // Hold shift to rotate, otherwise scale
+        const fine = gridSettings?.mapZoomFine === true;
+        const displayScale = scale || 1;
+        const oldEffective = getEffectiveScale() * displayScale;
+        const oldOffset = currentDisplayPos;
+        const pointer = { x: e.clientX, y: e.clientY };
+        const local = screenToMapLocal(
+            pointer.x,
+            pointer.y,
+            oldOffset.x,
+            oldOffset.y,
+            oldEffective,
+            rotation,
+        );
+
+        let newRotation = rotation;
+        let newMapScale = mapScale;
+        let newEffective = oldEffective;
+        const update: Partial<MapData['data']> = {};
+
         if (e.shiftKey) {
-            const delta = e.deltaY > 0 ? -5 : 5;
-            const newRotation = (rotation + delta) % 360;
-            setRotation(newRotation);
-            throttledUpdate({ rotation: newRotation });
+            const step = fine ? MAP_ROTATE_STEP_FINE : MAP_ROTATE_STEP;
+            const delta = e.deltaY > 0 ? -step : step;
+            newRotation = ((rotation + delta) % 360 + 360) % 360;
+            update.rotation = newRotation;
         } else {
-            const delta = e.deltaY > 0 ? -0.05 : 0.05;
-
-            // Calculate new scale value (as a base scale without grid factor)
-            const newScale = Math.max(0.1, mapScale + delta);
-            setMapScale(newScale);
-
-            // Update with the new scale and flag for grid scaling
-            throttledUpdate({
-                scale: newScale,
-                useGridScaling: true
-            });
+            const step = fine ? MAP_ZOOM_STEP_FINE : MAP_ZOOM_STEP;
+            const delta = e.deltaY > 0 ? -step : step;
+            const maxScale = Math.min(
+                50,
+                Math.max(1, gridSettings?.mapMaxScale ?? MAP_DEFAULT_MAX_SCALE),
+            );
+            newMapScale = Math.min(maxScale, Math.max(MAP_MIN_SCALE, mapScale + delta));
+            // Zoom always enables grid-relative scaling
+            newEffective = newMapScale * gridScaleFactor * displayScale;
+            update.scale = newMapScale;
+            update.useGridScaling = true;
         }
+
+        // Keep the map-local point under the cursor fixed by adjusting top-left offset
+        const projected = mapLocalToScreen(
+            local.x,
+            local.y,
+            oldOffset.x,
+            oldOffset.y,
+            newEffective,
+            newRotation,
+        );
+        const newPixelPos = {
+            x: oldOffset.x + (pointer.x - projected.x),
+            y: oldOffset.y + (pointer.y - projected.y),
+        };
+        const newGridPos = pixelToGridCoords(newPixelPos);
+
+        setRotation(newRotation);
+        setMapScale(newMapScale);
+        setPosition(newGridPos);
+        positionRef.current = newGridPos;
+        setCurrentDisplayPos(newPixelPos);
+
+        throttledUpdate({
+            ...update,
+            position: newGridPos,
+            useGridCoordinates: true,
+        });
     };
 
     // For rendering, use the calculated display position

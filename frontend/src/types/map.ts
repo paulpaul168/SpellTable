@@ -119,6 +119,10 @@ export interface Scene {
         aoeStagedReveal?: boolean;
         /** When true, maps cannot be moved, scaled, or rotated on the play area. Default false. */
         mapsLocked?: boolean;
+        /** Max map.data.scale for wheel zoom. Default 5. */
+        mapMaxScale?: number;
+        /** When true, wheel zoom/rotate uses finer steps. Default false. */
+        mapZoomFine?: boolean;
         /** Default token grid footprint when entry.tokenFootprint is unset. */
         defaultTokenFootprint?: 1 | 2 | 3;
         /** @deprecated Use defaultTokenFootprint */
