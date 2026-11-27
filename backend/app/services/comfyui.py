@@ -129,7 +129,7 @@ def _client_id() -> str:
     return f"spelltable-{uuid.uuid4().hex[:12]}"
 
 
-class ComfyCancelled(RuntimeError):
+class ComfyCancelledError(RuntimeError):
     """Raised when the admin aborts an in-flight ComfyUI job."""
 
 
@@ -161,6 +161,8 @@ def estimate_inpaint_seconds(width: int, height: int) -> int:
 
 
 def _queue_and_wait(workflow: dict[str, Any]) -> dict[str, Any]:
+    global _active_prompt_id
+
     url = base_url()
     if not url:
         raise RuntimeError("COMFYUI_BASE_URL is not set")
@@ -187,24 +189,26 @@ def _queue_and_wait(workflow: dict[str, Any]) -> dict[str, Any]:
             if not prompt_id:
                 raise RuntimeError(f"ComfyUI /prompt missing prompt_id: {payload}")
 
-            global _active_prompt_id
             with _cancel_lock:
                 _active_prompt_id = str(prompt_id)
 
             if _cancel_requested.is_set():
-                raise ComfyCancelled("Cancelled")
+                raise ComfyCancelledError("Cancelled")
 
             while time.monotonic() < deadline:
                 if _cancel_requested.is_set():
-                    raise ComfyCancelled("Cancelled")
+                    raise ComfyCancelledError("Cancelled")
                 hist = client.get(f"{url}/history/{prompt_id}")
                 hist.raise_for_status()
                 data = hist.json()
                 entry = data.get(prompt_id)
-                if entry and entry.get("outputs"):
+                if isinstance(entry, dict) and entry.get("outputs"):
                     return entry
                 # Interrupted runs may land in history without outputs.
-                if entry and entry.get("status", {}).get("status_str") == "error":
+                if (
+                    isinstance(entry, dict)
+                    and entry.get("status", {}).get("status_str") == "error"
+                ):
                     messages = entry.get("status", {}).get("messages") or []
                     raise RuntimeError(f"ComfyUI job failed: {messages}")
                 time.sleep(0.75)
@@ -212,7 +216,7 @@ def _queue_and_wait(workflow: dict[str, Any]) -> dict[str, Any]:
         raise TimeoutError(f"ComfyUI prompt {prompt_id} timed out after {timeout}s")
     finally:
         with _cancel_lock:
-            if _active_prompt_id == prompt_id:
+            if prompt_id is not None and _active_prompt_id == prompt_id:
                 _active_prompt_id = None
 
 
@@ -236,7 +240,10 @@ def _download_image(ref: dict[str, str]) -> bytes:
     with httpx.Client(timeout=timeout_sec()) as client:
         r = client.get(f"{url}/view", params=ref)
         r.raise_for_status()
-        return r.content
+        content = r.content
+        if not isinstance(content, (bytes, bytearray)):
+            raise RuntimeError("ComfyUI /view returned non-bytes body")
+        return bytes(content)
 
 
 def _upload_image(data: bytes, filename: str) -> str:
@@ -408,7 +415,12 @@ def mask_has_editable_region(mask_png: bytes) -> bool:
     with Image.open(BytesIO(mask_png)) as img:
         gray = img.convert("L")
         extrema = gray.getextrema()
-        return bool(extrema and extrema[1] > 0)
+        if not extrema:
+            return False
+        # Mode "L" returns (min, max); other modes can return per-channel tuples.
+        if isinstance(extrema[0], tuple):
+            return any(channel[1] > 0 for channel in extrema)  # type: ignore[index]
+        return int(extrema[1]) > 0
 
 
 def prepare_region_inpaint(
@@ -557,9 +569,7 @@ def inpaint_polygon_on_map(
             mask_img.save(mbuf, format="PNG")
             mask_png = mbuf.getvalue()
 
-    full_result = composite_region_result(
-        full_rgba, result_crop, box, full_mask, scale
-    )
+    full_result = composite_region_result(full_rgba, result_crop, box, full_mask, scale)
     overlay_png = build_overlay_from_crop(result_crop, mask_png)
     full_mask_buf = BytesIO()
     full_mask.save(full_mask_buf, format="PNG")
@@ -636,9 +646,12 @@ def load_draft_meta(draft_id: str) -> dict[str, Any] | None:
         return None
     for meta_path in root.rglob(f"{draft_id}.meta.json"):
         try:
-            return json.loads(meta_path.read_text(encoding="utf-8"))
+            data = json.loads(meta_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             return None
+        if isinstance(data, dict):
+            return data
+        return None
     return None
 
 

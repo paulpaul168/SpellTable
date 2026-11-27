@@ -20,7 +20,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse, JSONResponse, Response
 from loguru import logger
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..core.auth import require_admin_role
 from ..core.constants import MAPS_DIR, SCENES_DIR
@@ -470,9 +470,11 @@ class GenerateMapRequest(BaseModel):
     folder: str | None = None
     filename: str | None = None
     # When set, run a full-map edit from this library image (img2img).
-    sourceName: str | None = None
+    source_name: str | None = Field(default=None, alias="sourceName")
     # Img2img strength for sourceName edits (lower = keep more of the image).
     denoise: float | None = Field(default=None, ge=0.05, le=1.0)
+
+    model_config = ConfigDict(populate_by_name=True)
 
 
 class AiEditRequest(BaseModel):
@@ -498,7 +500,9 @@ class AiInpaintRequest(BaseModel):
 
 
 class AiDraftIdRequest(BaseModel):
-    draftId: str = Field(min_length=1)
+    draft_id: str = Field(min_length=1, alias="draftId")
+
+    model_config = ConfigDict(populate_by_name=True)
 
 
 def _require_comfyui() -> None:
@@ -537,7 +541,7 @@ async def generate_map(
     """Generate a new map via ComfyUI, or edit an existing library map with a prompt."""
     _require_comfyui()
     folder = (body.folder or "").replace("\\", "/").strip("/") or None
-    source_name = (body.sourceName or "").strip() or None
+    source_name = (body.source_name or "").strip() or None
 
     try:
         if source_name:
@@ -594,7 +598,7 @@ async def generate_map(
             filename = _sanitize_generated_filename(body.prompt, body.filename)
     except HTTPException:
         raise
-    except comfyui.ComfyCancelled as e:
+    except comfyui.ComfyCancelledError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     except Exception as e:
         logger.exception("ComfyUI generate failed")
@@ -659,7 +663,7 @@ async def ai_edit_map(
             width=width,
             height=height,
         )
-    except comfyui.ComfyCancelled as e:
+    except comfyui.ComfyCancelledError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     except Exception as e:
         logger.exception("ComfyUI edit failed")
@@ -667,9 +671,7 @@ async def ai_edit_map(
 
     map_key = _map_key(folder, body.name)
     # Full-map edit → full-size opaque overlay (removable layer on accept).
-    overlay_png, _rel = map_layers.build_transparent_overlay(
-        result, mask_png, box=None
-    )
+    overlay_png, _rel = map_layers.build_transparent_overlay(result, mask_png, box=None)
     meta = comfyui.save_draft(
         map_key=map_key,
         image_bytes=result,
@@ -719,7 +721,7 @@ async def ai_inpaint_map(
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    except comfyui.ComfyCancelled as e:
+    except comfyui.ComfyCancelledError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     except Exception as e:
         logger.exception("ComfyUI inpaint failed")
@@ -766,7 +768,7 @@ async def accept_ai_draft(
     _current_user: User = Depends(require_admin_role),
 ) -> dict[str, Any]:
     """Save draft as a parented overlay layer (does not overwrite the base map)."""
-    meta = comfyui.load_draft_meta(body.draftId)
+    meta = comfyui.load_draft_meta(body.draft_id)
     if not meta:
         raise HTTPException(status_code=404, detail="Draft not found")
 
@@ -781,11 +783,11 @@ async def accept_ai_draft(
     if not parent.is_file():
         raise HTTPException(status_code=404, detail="Parent map file not found")
 
-    overlay_path = comfyui.draft_overlay_path(body.draftId)
+    overlay_path = comfyui.draft_overlay_path(body.draft_id)
     box = meta.get("box") if isinstance(meta.get("box"), dict) else None
     mask_path = None
     ddir = comfyui.draft_dir(map_key)
-    candidate_mask = ddir / f"{body.draftId}.mask.png"
+    candidate_mask = ddir / f"{body.draft_id}.mask.png"
     if candidate_mask.is_file():
         mask_path = candidate_mask
 
@@ -799,7 +801,7 @@ async def accept_ai_draft(
                 "rotation": 0.0,
             }
         else:
-            draft_path = comfyui.draft_image_path(body.draftId)
+            draft_path = comfyui.draft_image_path(body.draft_id)
             if draft_path is None:
                 raise HTTPException(status_code=404, detail="Draft image missing")
             mask_bytes = mask_path.read_bytes() if mask_path else None
@@ -842,7 +844,7 @@ async def accept_ai_draft(
     # Do not put AI layers in the folder picker order list.
     rel_path = _map_rel_path(folder, layer_name)
     _schedule_tile_generation(background_tasks, rel_path, force=True)
-    comfyui.delete_draft(body.draftId)
+    comfyui.delete_draft(body.draft_id)
 
     return {
         "message": "Draft accepted as layer",
@@ -860,7 +862,7 @@ async def discard_ai_draft(
     _current_user: User = Depends(require_admin_role),
 ) -> dict[str, str]:
     """Discard an admin draft without changing the live map."""
-    if not comfyui.delete_draft(body.draftId):
+    if not comfyui.delete_draft(body.draft_id):
         raise HTTPException(status_code=404, detail="Draft not found")
     return {"message": "Draft discarded"}
 
@@ -921,7 +923,11 @@ async def patch_ai_layer(
     )
     if data is None:
         raise HTTPException(status_code=404, detail="AI layer not found in manifest")
-    return {"message": "Layer updated", "rootName": data.get("rootName"), "layers": data.get("layers")}
+    return {
+        "message": "Layer updated",
+        "rootName": data.get("rootName"),
+        "layers": data.get("layers"),
+    }
 
 
 @router.get("/tiles/meta/{path:path}")
@@ -939,11 +945,7 @@ async def get_map_tile_meta(
         meta, should_generate = map_tiles.get_or_start_tile_meta(path)
         if should_generate:
             _schedule_tile_generation(background_tasks, path)
-        cache = (
-            "public, max-age=86400"
-            if meta.get("ready")
-            else "public, max-age=5"
-        )
+        cache = "public, max-age=86400" if meta.get("ready") else "public, max-age=5"
         return JSONResponse(content=meta, headers={"Cache-Control": cache})
     except HTTPException:
         raise
@@ -1056,7 +1058,8 @@ def find_map_in_structure(
             (
                 m
                 for m in maps
-                if m["name"] == file_name and _folders_equal(m.get("folder"), folder_val)
+                if m["name"] == file_name
+                and _folders_equal(m.get("folder"), folder_val)
             ),
             None,
         )
@@ -1234,9 +1237,7 @@ def _update_active_map_id_on_move(
             with open(file=scene_path, encoding="utf-8") as f:
                 scene_data = json.load(f)
             active = scene_data.get("activeMapId")
-            if active == old_key or (
-                active == file_name and not source_folder
-            ):
+            if active == old_key or (active == file_name and not source_folder):
                 scene_data["activeMapId"] = new_key
                 with open(file=scene_path, mode="w", encoding="utf-8") as f:
                     json.dump(scene_data, f, indent=2)
@@ -1388,7 +1389,11 @@ async def delete_map(
         delete_map_data_file(folder_path, file_name)
         map_tiles.delete_tiles_for_map(_map_rel_path(map_folder, file_name))
 
-        order = [n for n in _read_order(map_folder) if n != file_name and n not in deleted_layers]
+        order = [
+            n
+            for n in _read_order(map_folder)
+            if n != file_name and n not in deleted_layers
+        ]
         _write_order(map_folder, order)
 
         return {

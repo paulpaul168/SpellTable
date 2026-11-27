@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -219,7 +220,7 @@ def delete_layer_files_and_manifest(
     folder: str | None,
     name: str,
     *,
-    delete_tiles,
+    delete_tiles: Callable[[str], None],
 ) -> list[str]:
     """
     Permanently delete a map file's AI assets.

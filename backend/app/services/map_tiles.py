@@ -165,9 +165,9 @@ def ensure_stub_meta(rel_path: str) -> dict[str, Any]:
         raise FileNotFoundError(f"Map source not found: {normalized}")
 
     if tiles_are_fresh(normalized):
-        meta = read_meta(normalized)
-        if meta is not None:
-            return meta
+        fresh = read_meta(normalized)
+        if fresh is not None:
+            return fresh
 
     existing = read_meta(normalized)
     if existing is not None:
@@ -175,7 +175,7 @@ def ensure_stub_meta(rel_path: str) -> dict[str, Any]:
 
     width, height = _image_size(source)
     max_z = max_zoom_for(width, height)
-    meta: dict[str, Any] = {
+    stub: dict[str, Any] = {
         "width": width,
         "height": height,
         "tileSize": TILE_SIZE,
@@ -185,8 +185,8 @@ def ensure_stub_meta(rel_path: str) -> dict[str, Any]:
         "path": normalized,
         "ready": False,
     }
-    _write_meta(tile_cache_dir_for_rel(normalized), meta)
-    return meta
+    _write_meta(tile_cache_dir_for_rel(normalized), stub)
+    return stub
 
 
 def ensure_overview(rel_path: str) -> dict[str, Any]:
@@ -346,9 +346,7 @@ def get_tile_file(rel_path: str, z: int, x: int, y: int) -> Path:
         tile = _tile_path(tile_cache_dir_for_rel(normalized), z, x, y)
         if tile.is_file():
             return tile
-        raise FileNotFoundError(
-            f"Tiles not ready for {normalized} (z={z} x={x} y={y})"
-        )
+        raise FileNotFoundError(f"Tiles not ready for {normalized} (z={z} x={x} y={y})")
     tile = _tile_path(tile_cache_dir_for_rel(normalized), z, x, y)
     if not tile.is_file():
         raise FileNotFoundError(f"Tile not found: {normalized} z={z} x={x} y={y}")
