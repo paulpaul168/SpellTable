@@ -21,6 +21,7 @@ import { useNightMode } from '@/hooks/useNightMode';
 import { playAreaLayerZIndex } from '@/utils/playAreaLayers';
 import { computeTurnMovementTrail, getLiveMovementPreviewPoint } from '@/utils/turnMovementTrail';
 import { mapKeyOf } from '@/utils/mapUrls';
+import { mapsByKeyMap, resolveWorldTransform } from '@/utils/mapParenting';
 
 function withMigratedAoEMarkers(
     scene: SceneType,
@@ -94,9 +95,12 @@ export default function ViewerPage() {
                         ...map,
                         data: {
                             ...map.data,
-                            // Ensure position and transform origin are consistent with admin
-                            useGridCoordinates: map.data.useGridCoordinates !== undefined ?
-                                map.data.useGridCoordinates : true
+                            // Keep parent-local pixels for AI layers; default grid coords for roots
+                            useGridCoordinates: map.parentMapKey
+                                ? false
+                                : map.data.useGridCoordinates !== undefined
+                                  ? map.data.useGridCoordinates
+                                  : true,
                         }
                     }));
                 }
@@ -262,20 +266,44 @@ export default function ViewerPage() {
                             )}
                             {/* Maps container - Allow individual z-indices from the admin's sorting order */}
                             <div className="absolute inset-0">
-                                {scene.maps && scene.maps
-                                    .filter(map => !map.data.isHidden)
-                                    .map((map, index) => (
-                                        <Map
-                                            key={mapKeyOf(map)}
-                                            map={map}
-                                            isActive={mapKeyOf(map) === scene.activeMapId || map.name === scene.activeMapId}
-                                            onUpdate={() => { }} // No updates in viewer mode
-                                            isViewerMode={true}
-                                            zIndex={(scene.maps?.length || 0) - index} // Match admin's z-index calculation
-                                            scale={displayScale}
-                                            gridSettings={scene.gridSettings} // Pass grid settings to Map component
-                                        />
-                                    ))}
+                                {scene.maps && (() => {
+                                    const byKey = mapsByKeyMap(scene.maps);
+                                    return scene.maps
+                                        .filter(map => !map.data.isHidden)
+                                        .map((map, index) => {
+                                            const parent = map.parentMapKey
+                                                ? byKey.get(map.parentMapKey)
+                                                : undefined;
+                                            const parentWorld = parent
+                                                ? resolveWorldTransform(
+                                                      parent,
+                                                      byKey,
+                                                      scene.gridSettings,
+                                                      displayScale
+                                                  )
+                                                : null;
+                                            return (
+                                                <Map
+                                                    key={mapKeyOf(map)}
+                                                    map={map}
+                                                    isActive={
+                                                        mapKeyOf(map) ===
+                                                            scene.activeMapId ||
+                                                        map.name === scene.activeMapId
+                                                    }
+                                                    onUpdate={() => {}}
+                                                    isViewerMode={true}
+                                                    zIndex={
+                                                        (scene.maps?.length || 0) -
+                                                        index
+                                                    }
+                                                    scale={displayScale}
+                                                    gridSettings={scene.gridSettings}
+                                                    parentWorld={parentWorld}
+                                                />
+                                            );
+                                        });
+                                })()}
                             </div>
 
                             <NightModeOverlay

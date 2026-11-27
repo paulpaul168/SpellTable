@@ -24,6 +24,9 @@ type ResizeAxis = 'width' | 'height';
 interface GlassPanelProps {
   title: string;
   onClose?: () => void;
+  /** Click handler for the panel title (e.g. deselect). */
+  onTitleClick?: () => void;
+  titleTooltip?: string;
   edge?: GlassPanelEdge;
   className?: string;
   headerActions?: React.ReactNode;
@@ -77,6 +80,8 @@ function isBottomAnchored(edge: GlassPanelEdge): boolean {
 export const GlassPanel: React.FC<GlassPanelProps> = ({
   title,
   onClose,
+  onTitleClick,
+  titleTooltip,
   edge = 'right',
   className,
   headerActions,
@@ -221,7 +226,29 @@ export const GlassPanel: React.FC<GlassPanelProps> = ({
       }
     >
       <div className="glass-panel-header flex shrink-0 items-center justify-between gap-2">
-        <h3 className="text-sm font-medium text-foreground">{title}</h3>
+        <h3
+          className={cn(
+            'text-sm font-medium text-foreground',
+            onTitleClick &&
+              'cursor-pointer rounded-sm px-0.5 -mx-0.5 hover:text-foreground/80'
+          )}
+          onClick={onTitleClick}
+          title={titleTooltip}
+          role={onTitleClick ? 'button' : undefined}
+          tabIndex={onTitleClick ? 0 : undefined}
+          onKeyDown={
+            onTitleClick
+              ? (e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onTitleClick();
+                  }
+                }
+              : undefined
+          }
+        >
+          {title}
+        </h3>
         <div className="flex items-center gap-1">
           {headerActions}
           {onClose && (

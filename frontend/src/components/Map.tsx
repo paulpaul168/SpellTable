@@ -5,6 +5,7 @@ import { EyeOff } from 'lucide-react';
 import { createThrottledLiveSync, type LiveSyncOptions } from '@/utils/liveSync';
 import { MapTileLayer } from '@/components/MapTileLayer';
 import { AuthedImage } from '@/components/AuthedImage';
+import { isAiLayerMap } from '@/utils/mapParenting';
 
 const MAP_MIN_SCALE = 0.1;
 const MAP_DEFAULT_MAX_SCALE = 5;
@@ -137,6 +138,8 @@ export const Map = memo(function Map({
     const gridScaleFactor = cellWidth / baseGridSize;
 
     const mapsLocked = gridSettings?.mapsLocked === true;
+    const transformLocked =
+        mapsLocked || isAiLayerMap(map) || isViewerMode;
 
     const liveSync = useMemo(
         () => createThrottledLiveSync(onUpdate),
@@ -429,7 +432,7 @@ export const Map = memo(function Map({
 
     // Start dragging on mouse down
     const handleMouseDown = (e: React.MouseEvent) => {
-        if (!isActive || isViewerMode || mapsLocked) return;
+        if (!isActive || transformLocked) return;
 
         e.preventDefault();
         e.stopPropagation();
@@ -452,7 +455,7 @@ export const Map = memo(function Map({
 
     // Handle wheel events for scaling and rotation (pivot under cursor)
     const handleWheel = (e: React.WheelEvent) => {
-        if (!isActive || isViewerMode || mapsLocked) return;
+        if (!isActive || transformLocked) return;
 
         e.preventDefault();
 
@@ -569,12 +572,18 @@ export const Map = memo(function Map({
         <>
             <div
                 ref={dragRef}
-                className={`absolute ${isActive && !mapsLocked ? 'cursor-grab' : ''} ${isMapDragging ? 'cursor-grabbing' : ''}`}
+                className={`absolute ${isActive && !transformLocked ? 'cursor-grab' : ''} ${isMapDragging ? 'cursor-grabbing' : ''}`}
                 style={getImageStyle()}
                 onMouseDown={handleMouseDown}
                 onWheel={handleWheel}
                 onDoubleClick={handleDoubleClick}
-                title={mapsLocked && isActive ? 'Maps are locked' : undefined}
+                title={
+                    isActive && isAiLayerMap(map)
+                        ? 'AI layers stay locked to their parent map'
+                        : mapsLocked && isActive
+                          ? 'Maps are locked'
+                          : undefined
+                }
             >
                 <MapTileLayer
                     mapName={map.name}
