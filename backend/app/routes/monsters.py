@@ -2,9 +2,18 @@
 This module contains the monsters routes for the FastAPI app.
 """
 
-from fastapi import APIRouter, Body, HTTPException, Query
+import os
+import re
+import uuid
+from pathlib import Path
 
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse
+
+from ..core.auth import require_admin_role
+from ..core.constants import MONSTER_IMAGES_DIR
 from ..models.monster import Monster
+from ..models.user import User
 from ..services.aurora_monster_catalog import AuroraMonsterCatalogService
 from ..services.fc5_monster_catalog import Fc5MonsterCatalogService
 from ..services.monster_service import MonsterService
@@ -13,6 +22,22 @@ router = APIRouter()
 
 AURORA_PREFIX = "aurora:"
 FC5_PREFIX = "fc5:"
+
+_SAFE_IMAGE_NAME = re.compile(r"[^a-zA-Z0-9._-]+")
+
+
+def _slugify_filename(name: str) -> str:
+    base = _SAFE_IMAGE_NAME.sub("-", name.strip().lower()).strip("-")
+    return base or "monster"
+
+
+def _resolve_monster_image_path(relative: str) -> Path:
+    """Resolve a relative image path under MONSTER_IMAGES_DIR; reject traversal."""
+    root = Path(MONSTER_IMAGES_DIR).resolve()
+    candidate = (root / relative).resolve()
+    if not str(candidate).startswith(str(root) + os.sep) and candidate != root:
+        raise HTTPException(status_code=400, detail="Invalid image path")
+    return candidate
 
 
 def _resolve_catalog_by_display_name(name: str) -> dict | None:
@@ -156,6 +181,76 @@ async def get_fc5_monster_catalog_detail(creature_id: str) -> dict:
             status_code=404, detail=f"FC5 creature '{creature_id}' not found"
         )
     return monster
+
+
+@router.get("/image/{image_path:path}")
+async def get_monster_image(image_path: str) -> FileResponse:
+    """Serve local monster art publicly for the player table hub."""
+    file_path = _resolve_monster_image_path(image_path)
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail="Image not found")
+    return FileResponse(file_path)
+
+
+@router.post("/{monster_name}/image", status_code=200)
+async def upload_monster_image(
+    monster_name: str,
+    file: UploadFile = File(...),
+    _current_user: User = Depends(require_admin_role),
+) -> dict[str, str]:
+    """Upload art for a local library monster and set image_path."""
+    service = MonsterService()
+    monster = service.load_monster(monster_name)
+    if monster is None:
+        raise HTTPException(
+            status_code=404, detail=f"Monster '{monster_name}' not found"
+        )
+
+    original = file.filename or "art.jpg"
+    ext = Path(original).suffix.lower() or ".jpg"
+    if ext not in {".jpg", ".jpeg", ".png", ".webp", ".gif"}:
+        raise HTTPException(status_code=400, detail="Unsupported image type")
+
+    images_dir = Path(MONSTER_IMAGES_DIR)
+    images_dir.mkdir(parents=True, exist_ok=True)
+
+    if monster.image_path:
+        old = _resolve_monster_image_path(monster.image_path)
+        if old.is_file():
+            old.unlink()
+
+    filename = f"{_slugify_filename(monster_name)}_{uuid.uuid4().hex[:8]}{ext}"
+    dest = images_dir / filename
+    content = await file.read()
+    dest.write_bytes(content)
+
+    updated = monster.model_copy(update={"image_path": filename})
+    service.update_monster(monster_name, updated)
+    return {
+        "message": "Image uploaded successfully",
+        "image_path": filename,
+    }
+
+
+@router.delete("/{monster_name}/image", status_code=200)
+async def delete_monster_image(
+    monster_name: str,
+    _current_user: User = Depends(require_admin_role),
+) -> dict[str, str]:
+    """Remove art from a local library monster."""
+    service = MonsterService()
+    monster = service.load_monster(monster_name)
+    if monster is None:
+        raise HTTPException(
+            status_code=404, detail=f"Monster '{monster_name}' not found"
+        )
+    if monster.image_path:
+        path = _resolve_monster_image_path(monster.image_path)
+        if path.is_file():
+            path.unlink()
+    updated = monster.model_copy(update={"image_path": None})
+    service.update_monster(monster_name, updated)
+    return {"message": "Image deleted successfully"}
 
 
 @router.get("/{monster_name}", status_code=200)

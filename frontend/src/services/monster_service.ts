@@ -1,7 +1,13 @@
 import { getApiUrl } from '@/utils/api';
+import { authService } from '@/services/auth';
 import type { AuroraMonsterSummary, Fc5MonsterSummary, Monster } from '@/types/monster';
 
 const API_BASE_URL = getApiUrl();
+
+/** Authenticated URL for a local monster art file. */
+export function monsterImageUrl(imagePath: string): string {
+    return `${API_BASE_URL}/monsters/image/${encodeURI(imagePath)}`;
+}
 
 class MonsterService {
     async getMonsters(): Promise<Monster[]> {
@@ -139,6 +145,40 @@ class MonsterService {
         }
     }
 
+    async uploadMonsterImage(
+        monsterName: string,
+        file: File
+    ): Promise<{ image_path: string }> {
+        const form = new FormData();
+        form.append('file', file);
+        const response = await fetch(
+            `${API_BASE_URL}/monsters/${encodeURIComponent(monsterName)}/image`,
+            {
+                method: 'POST',
+                headers: { ...authService.getAuthHeader() },
+                body: form,
+            }
+        );
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({}));
+            throw new Error(error.detail || 'Failed to upload monster image');
+        }
+        return response.json();
+    }
+
+    async deleteMonsterImage(monsterName: string): Promise<void> {
+        const response = await fetch(
+            `${API_BASE_URL}/monsters/${encodeURIComponent(monsterName)}/image`,
+            {
+                method: 'DELETE',
+                headers: { ...authService.getAuthHeader() },
+            }
+        );
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({}));
+            throw new Error(error.detail || 'Failed to delete monster image');
+        }
+    }
 }
 
 // Export a singleton instance

@@ -9,7 +9,7 @@ import {
     DialogTitle,
 } from './ui/dialog';
 import { toast } from '@/components/ui/use-toast';
-import { monsterService } from '@/services/monster_service';
+import { monsterImageUrl, monsterService } from '@/services/monster_service';
 import { spellCatalogService } from '@/services/spell_catalog_service';
 import type {
     AuroraMonsterSummary,
@@ -19,6 +19,7 @@ import type {
     MonsterSpell,
     MonsterSpellcasting,
 } from '@/types/monster';
+import { AuthedImage } from '@/components/AuthedImage';
 import { CardContent } from './ui/card';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -511,6 +512,50 @@ export function MonsterManagement() {
         else handleCreate();
     };
 
+    const handleUploadArt = async (file: File | null) => {
+        const name = editingMonsterName || formData.name.trim();
+        if (!name || !file) return;
+        if (!editingMonsterName) {
+            toast({
+                title: 'Save first',
+                description: 'Create the monster before uploading art.',
+                variant: 'destructive',
+            });
+            return;
+        }
+        try {
+            const result = await monsterService.uploadMonsterImage(name, file);
+            setFormData({ ...formData, image_path: result.image_path });
+            toast({ title: 'Art uploaded', description: 'Monster art updated.' });
+            loadMonsters();
+        } catch (error) {
+            toast({
+                title: 'Error',
+                description:
+                    error instanceof Error ? error.message : 'Failed to upload art',
+                variant: 'destructive',
+            });
+        }
+    };
+
+    const handleRemoveArt = async () => {
+        const name = editingMonsterName;
+        if (!name) return;
+        try {
+            await monsterService.deleteMonsterImage(name);
+            setFormData({ ...formData, image_path: undefined });
+            toast({ title: 'Art removed' });
+            loadMonsters();
+        } catch (error) {
+            toast({
+                title: 'Error',
+                description:
+                    error instanceof Error ? error.message : 'Failed to remove art',
+                variant: 'destructive',
+            });
+        }
+    };
+
     const formatEnumForApi = (value: string): string =>
         value
             .trim()
@@ -867,6 +912,53 @@ export function MonsterManagement() {
                         </DialogDescription>
                     </DialogHeader>
                     <div className="space-y-4">
+                        {editingMonsterName && (
+                            <div className="space-y-2 rounded-md border border-border p-3">
+                                <Label>Table hub art</Label>
+                                {formData.image_path ? (
+                                    <AuthedImage
+                                        src={monsterImageUrl(formData.image_path)}
+                                        alt={`${formData.name} art`}
+                                        className="h-32 w-full rounded object-contain bg-muted/40"
+                                    />
+                                ) : (
+                                    <p className="text-xs text-muted-foreground">
+                                        No art yet. Upload here or use{' '}
+                                        <code className="text-[11px]">
+                                            scripts/fetch_ddb_monster_art.py
+                                        </code>
+                                        .
+                                    </p>
+                                )}
+                                <div className="flex flex-wrap gap-2">
+                                    <Button type="button" size="sm" variant="outline" asChild>
+                                        <label className="cursor-pointer">
+                                            Upload
+                                            <input
+                                                type="file"
+                                                accept="image/jpeg,image/png,image/webp,image/gif"
+                                                className="hidden"
+                                                onChange={(e) => {
+                                                    const file = e.target.files?.[0] ?? null;
+                                                    void handleUploadArt(file);
+                                                    e.target.value = '';
+                                                }}
+                                            />
+                                        </label>
+                                    </Button>
+                                    {formData.image_path && (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="destructive"
+                                            onClick={() => void handleRemoveArt()}
+                                        >
+                                            Remove
+                                        </Button>
+                                    )}
+                                </div>
+                            </div>
+                        )}
                         <div className="grid grid-cols-2 gap-3">
                             <div className="space-y-1">
                                 <Label>Name</Label>

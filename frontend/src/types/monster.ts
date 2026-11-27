@@ -98,6 +98,8 @@ export interface Monster {
     reactions?: Description[];
     legendary_actions?: Description[];
     spellcasting?: MonsterSpellcasting;
+    /** Relative path under storage/monsters/images/ for table-hub art. */
+    image_path?: string;
 }
 
 /** Lightweight Aurora / BYO spell catalog entry (name/level only by default). */

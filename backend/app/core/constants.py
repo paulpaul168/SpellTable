@@ -89,6 +89,7 @@ MAP_DRAFTS_DIR = str(STORAGE_ROOT / "map_drafts")
 SCENES_DIR = str(STORAGE_ROOT / "scenes")
 CAMPAIGN_IMAGES_DIR = str(STORAGE_ROOT / "campaign_images")
 MONSTERS_DIR = str(STORAGE_ROOT / "monsters")
+MONSTER_IMAGES_DIR = str(STORAGE_ROOT / "monsters" / "images")
 SOUNDS_DIR = STORAGE_ROOT / "sounds"
 LOGS_DIR = STORAGE_ROOT / "logs"
 # Default ComfyUI workflow/config directory (repo backend/comfy)
@@ -103,6 +104,7 @@ for _path in (
     Path(SCENES_DIR),
     Path(CAMPAIGN_IMAGES_DIR),
     Path(MONSTERS_DIR),
+    Path(MONSTER_IMAGES_DIR),
     SOUNDS_DIR,
     LOGS_DIR,
 ):

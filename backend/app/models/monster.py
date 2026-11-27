@@ -118,6 +118,8 @@ class Monster(ModelBase):
     reactions: list[Description] | None = []
     legendary_actions: list[Description] | None = []
     spellcasting: MonsterSpellcasting | None = None
+    # Relative path under storage/monsters/images/ for table-hub art.
+    image_path: str | None = None
 
     @field_validator("size", mode="before")
     @classmethod

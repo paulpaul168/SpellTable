@@ -49,6 +49,20 @@ export interface InitiativeEntry {
     spellSlotMaximum?: number[];
     /** Per-day / limited innate spell uses expended, keyed by spell name. */
     innateUsesExpended?: Record<string, number>;
+    /** Local monster art path under storage/monsters/images/ (copied from library). */
+    imagePath?: string;
+}
+
+export interface TableHandout {
+    kind: 'scene';
+    path: string;
+    name?: string;
+}
+
+export interface TableDisplay {
+    handout?: TableHandout | null;
+    /** When true, hub shows current-turn monster art if no handout is active. */
+    autoShowMonsterArt?: boolean;
 }
 
 export interface EncounterHistoryEntry {
@@ -144,4 +158,6 @@ export interface Scene {
     showCurrentPlayer: boolean;
     aoeMarkers?: AoEMarker[];
     fogOfWar?: FogOfWar[];
+    /** Player table hub state (handouts / auto art). Ignored by /viewer map. */
+    tableDisplay?: TableDisplay;
 } 

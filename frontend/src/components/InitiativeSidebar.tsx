@@ -128,6 +128,7 @@ export interface InitiativeSidebarHandle {
             initiative: number;
             hp?: number;
             monsterName?: string;
+            imagePath?: string;
         }>
     ) => void;
 }
@@ -507,6 +508,7 @@ export const InitiativeSidebar = forwardRef<
             initiative: number;
             hp?: number;
             monsterName?: string;
+            imagePath?: string;
         }>
     ) => {
         if (!toAdd.length) return;
@@ -520,6 +522,7 @@ export const InitiativeSidebar = forwardRef<
                 sameNameTotal > 1 ? `${item.name}_${count}` : item.name;
             return createInitiativeEntry(displayName, item.initiative, false, item.hp, {
                 monsterName: item.monsterName ?? item.name,
+                ...(item.imagePath ? { imagePath: item.imagePath } : {}),
             });
         });
 
@@ -554,6 +557,9 @@ export const InitiativeSidebar = forwardRef<
                 spellSlotsExpended: emptySpellSlotArray(),
                 innateUsesExpended: {},
                 tokenFootprint: sizeToTokenFootprint(monster.size),
+                ...(monster.image_path
+                    ? { imagePath: monster.image_path }
+                    : { imagePath: undefined }),
             });
             toast({
                 title: 'Linked',
@@ -588,6 +594,9 @@ export const InitiativeSidebar = forwardRef<
                     spellSlotsExpended: emptySpellSlotArray(),
                     innateUsesExpended: {},
                     tokenFootprint: footprint,
+                    ...(monster.image_path
+                        ? { imagePath: monster.image_path }
+                        : {}),
                 })
             );
         }

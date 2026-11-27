@@ -326,6 +326,17 @@ async def upload_scene_image(
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
+def _resolve_scenes_file(image_path: str) -> str:
+    """Resolve a path under SCENES_DIR; reject traversal."""
+    root = os.path.realpath(SCENES_DIR)
+    file_path = os.path.realpath(os.path.join(SCENES_DIR, image_path))
+    if file_path != root and not file_path.startswith(root + os.sep):
+        raise HTTPException(status_code=400, detail="Invalid image path")
+    if not os.path.isfile(file_path):
+        raise HTTPException(status_code=404, detail="Image not found")
+    return file_path
+
+
 @router.get("/image/{image_path:path}")
 async def get_scene_image(
     image_path: str,
@@ -333,16 +344,66 @@ async def get_scene_image(
 ) -> FileResponse:
     """
     Get a scene image (any authenticated user).
+    Prefer /scenes/table-handout-image/... for public table hub handouts.
     """
     try:
-        file_path = os.path.join(SCENES_DIR, image_path)
-        if not os.path.exists(file_path):
-            raise HTTPException(status_code=404, detail="Image not found")
-        return FileResponse(file_path)
+        return FileResponse(_resolve_scenes_file(image_path))
     except HTTPException:
         raise
     except Exception as e:
         logger.exception(f"Error in get_scene_image: {e}")
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@router.get("/table-handout-image/{image_path:path}")
+async def get_table_handout_image(image_path: str) -> FileResponse:
+    """
+    Public handout files for the player table hub (no auth).
+    Only paths under table_handouts/ are allowed.
+    """
+    try:
+        # Normalize and force the table_handouts prefix
+        normalized = image_path.replace("\\", "/").lstrip("/")
+        if normalized.startswith("table_handouts/"):
+            relative = normalized
+        else:
+            relative = f"table_handouts/{normalized}"
+        return FileResponse(_resolve_scenes_file(relative))
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception(f"Error in get_table_handout_image: {e}")
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@router.post("/table-handout")
+async def upload_table_handout(
+    file: UploadFile = File(...),
+    _current_user: User = Depends(require_admin_role),
+) -> dict[str, str]:
+    """
+    Upload an image for the player table hub (letters / props).
+    Stored under scenes/table_handouts/; served via GET /scenes/image/...
+    """
+    try:
+        handouts_dir = os.path.join(SCENES_DIR, "table_handouts")
+        os.makedirs(handouts_dir, exist_ok=True)
+        image_id = str(uuid.uuid4())
+        safe_name = file.filename or "handout"
+        dest = os.path.join(handouts_dir, f"{image_id}_{safe_name}")
+        content = await file.read()
+        with open(dest, "wb") as buffer:
+            buffer.write(content)
+        relative_path = os.path.relpath(dest, SCENES_DIR)
+        return {
+            "message": "Handout uploaded successfully",
+            "name": safe_name,
+            "path": relative_path,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception(f"Error in upload_table_handout: {e}")
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 

@@ -115,6 +115,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { authService } from '@/services/auth';
 import {getApiUrl} from "@/utils/api";
 import {MonsterManagementDialog} from "@/components/MonsterManagementDialog";
+import { TableHandoutDialog } from '@/components/TableHandoutDialog';
 import {
     mapKeyOf,
     normalizeActiveMapId,
@@ -197,6 +198,10 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
             images: initialScene?.images || [],
             sortOrder: initialScene?.sortOrder,
             folder: initialScene?.folder,
+            tableDisplay: initialScene?.tableDisplay ?? {
+                autoShowMonsterArt: false,
+                handout: null,
+            },
         };
     });
     const [connectionStatus, setConnectionStatus] = useState('connecting');
@@ -236,6 +241,7 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
     const [isUserManagementOpen, setIsUserManagementOpen] = useState(false);
     const [isMonsterManagementOpen, setIsMonsterManagementOpen] = useState(false);
     const [isEncounterGeneratorOpen, setIsEncounterGeneratorOpen] = useState(false);
+    const [isTableHandoutOpen, setIsTableHandoutOpen] = useState(false);
     const initiativeSidebarRef = useRef<InitiativeSidebarHandle>(null);
     const [placingEntryId, setPlacingEntryId] = useState<string | null>(null);
     const [gameboardActiveTool, setGameboardActiveTool] = useState('pointer');
@@ -660,6 +666,7 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         aoeMarkers: overrides.aoeMarkers ?? scene.aoeMarkers ?? [],
         fogOfWar: overrides.fogOfWar ?? scene.fogOfWar ?? [],
         images: overrides.images ?? scene.images ?? [],
+        tableDisplay: overrides.tableDisplay ?? scene.tableDisplay,
     });
 
     const handleSaveScene = async (
@@ -2156,6 +2163,83 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                                     <ExternalLink className="h-4 w-4 mr-2" />
                                     Open Initiative Page
                                 </DropdownMenuItem>
+                                <DropdownMenuItem
+                                    className="text-xs cursor-pointer"
+                                    onClick={() => window.open('/table', '_blank')}
+                                >
+                                    <ExternalLink className="h-4 w-4 mr-2" />
+                                    Open Table Hub
+                                </DropdownMenuItem>
+                                {isAdmin && (
+                                    <>
+                                        <DropdownMenuItem
+                                            className="text-xs cursor-pointer"
+                                            onClick={() => setIsTableHandoutOpen(true)}
+                                        >
+                                            <ImageIcon className="h-4 w-4 mr-2" />
+                                            Push Handout to Table
+                                        </DropdownMenuItem>
+                                        {scene.tableDisplay?.handout && (
+                                            <DropdownMenuItem
+                                                className="text-xs cursor-pointer"
+                                                onClick={() => {
+                                                    const updatedScene = {
+                                                        ...scene,
+                                                        tableDisplay: {
+                                                            ...scene.tableDisplay,
+                                                            handout: null,
+                                                        },
+                                                    };
+                                                    setScene(updatedScene);
+                                                    websocketService.sendSceneUpdate(
+                                                        updatedScene
+                                                    );
+                                                    toast({
+                                                        title: 'Handout cleared',
+                                                        description:
+                                                            'Table hub handout removed',
+                                                    });
+                                                }}
+                                            >
+                                                <EyeOff className="h-4 w-4 mr-2" />
+                                                Clear Table Handout
+                                            </DropdownMenuItem>
+                                        )}
+                                        <DropdownMenuItem
+                                            className="text-xs cursor-pointer"
+                                            onClick={() => {
+                                                const next = !(
+                                                    scene.tableDisplay
+                                                        ?.autoShowMonsterArt ?? false
+                                                );
+                                                const updatedScene = {
+                                                    ...scene,
+                                                    tableDisplay: {
+                                                        ...scene.tableDisplay,
+                                                        autoShowMonsterArt: next,
+                                                    },
+                                                };
+                                                setScene(updatedScene);
+                                                websocketService.sendSceneUpdate(
+                                                    updatedScene
+                                                );
+                                                toast({
+                                                    title: next
+                                                        ? 'Auto monster art on'
+                                                        : 'Auto monster art off',
+                                                    description: next
+                                                        ? 'Table hub shows art on enemy turns'
+                                                        : 'Table hub will not auto-show monster art',
+                                                });
+                                            }}
+                                        >
+                                            <ImageIcon className="h-4 w-4 mr-2" />
+                                            {scene.tableDisplay?.autoShowMonsterArt
+                                                ? 'Disable Auto Monster Art'
+                                                : 'Enable Auto Monster Art'}
+                                        </DropdownMenuItem>
+                                    </>
+                                )}
                                 {isAdmin && (
                                     <DropdownMenuItem
                                         className="text-xs cursor-pointer"
@@ -2612,6 +2696,23 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                         // Wait for sidebar mount when opening from closed state
                         window.setTimeout(push, 50);
                     }
+                }}
+            />
+
+            <TableHandoutDialog
+                open={isTableHandoutOpen}
+                onOpenChange={setIsTableHandoutOpen}
+                sceneImages={scene.images ?? []}
+                onPush={(handout) => {
+                    const updatedScene = {
+                        ...scene,
+                        tableDisplay: {
+                            ...scene.tableDisplay,
+                            handout,
+                        },
+                    };
+                    setScene(updatedScene);
+                    websocketService.sendSceneUpdate(updatedScene);
                 }}
             />
 

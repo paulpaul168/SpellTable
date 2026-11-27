@@ -17,6 +17,27 @@ class SceneImage(BaseModel):
     path: str
 
 
+class TableHandout(BaseModel):
+    """Handout shown on the player table hub (not the map viewer)."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    kind: str = "scene"
+    path: str
+    name: str | None = None
+
+
+class TableDisplay(BaseModel):
+    """Live state for the /table player hub."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    handout: TableHandout | None = None
+    auto_show_monster_art: bool = Field(
+        default=False, alias="autoShowMonsterArt"
+    )
+
+
 class SceneData(BaseModel):
     """
     A scene data model.
@@ -51,6 +72,9 @@ class SceneData(BaseModel):
     fog_of_war: list[dict[str, Any]] = Field(
         default_factory=list,
         alias="fogOfWar",
+    )
+    table_display: TableDisplay | None = Field(
+        default=None, alias="tableDisplay"
     )
 
 

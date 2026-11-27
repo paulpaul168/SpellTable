@@ -3,6 +3,7 @@ This module contains the websocket routes for the FastAPI app.
 """
 
 import asyncio
+import copy
 import json
 import os
 import uuid
@@ -146,6 +147,88 @@ async def _handle_scene_update(websocket: WebSocket, message: dict[str, Any]) ->
     await _broadcast_to_others(websocket, {"type": "scene_update", "scene": scene_data})
 
 
+def _load_current_scene_sync() -> dict[str, Any] | None:
+    """Load the live scene from pending save or current_scene.json."""
+    if _pending_scene_save is not None:
+        return copy.deepcopy(_pending_scene_save)
+    scene_file = os.path.join(SCENES_DIR, "current_scene.json")
+    if not os.path.exists(scene_file):
+        return None
+    try:
+        with open(file=scene_file, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else None
+    except (OSError, json.JSONDecodeError) as e:
+        logger.exception(f"Error loading current scene: {e}")
+        return None
+
+
+def _apply_turn_change(
+    entries: list[dict[str, Any]], new_current_id: str
+) -> list[dict[str, Any]]:
+    """Mirror frontend applyTurnChangeToEntries for table hub actions."""
+    updated: list[dict[str, Any]] = []
+    for entry in entries:
+        entry_copy = copy.deepcopy(entry)
+        is_killed = bool(entry_copy.get("isKilled"))
+        is_current = not is_killed and entry_copy.get("id") == new_current_id
+        if is_current:
+            entry_copy["isCurrentTurn"] = True
+            map_pos = entry_copy.get("mapPosition")
+            entry_copy["turnMovementPath"] = (
+                [copy.deepcopy(map_pos)] if map_pos else None
+            )
+        else:
+            entry_copy["isCurrentTurn"] = False
+            entry_copy["turnMovementPath"] = None
+        updated.append(entry_copy)
+    return updated
+
+
+async def _handle_table_action(
+    _websocket: WebSocket, message: dict[str, Any]
+) -> None:
+    """Constrained next/prev turn from the player table hub."""
+    action = message.get("action")
+    if action not in {"next_turn", "prev_turn"}:
+        logger.warning(f"Ignoring unknown table_action: {action}")
+        return
+
+    scene = _load_current_scene_sync()
+    if scene is None:
+        logger.warning("table_action: no current scene")
+        return
+
+    entries = scene.get("initiativeOrder")
+    if not isinstance(entries, list) or not entries:
+        return
+
+    alive = [e for e in entries if isinstance(e, dict) and not e.get("isKilled")]
+    if not alive:
+        return
+
+    current_index = next(
+        (i for i, e in enumerate(alive) if e.get("isCurrentTurn")), -1
+    )
+    if action == "next_turn":
+        next_index = 0 if current_index == -1 else (current_index + 1) % len(alive)
+    else:
+        next_index = (
+            len(alive) - 1
+            if current_index == -1
+            else (current_index - 1 + len(alive)) % len(alive)
+        )
+
+    target_id = alive[next_index].get("id")
+    if not target_id:
+        return
+
+    scene["initiativeOrder"] = _apply_turn_change(entries, str(target_id))
+    await _schedule_scene_save(scene)
+    # Broadcast to all clients (including hub) — hub does not apply locally.
+    await broadcast_scene_update(scene)
+
+
 async def _handle_highlight_marker(
     websocket: WebSocket, message: dict[str, Any]
 ) -> None:
@@ -265,6 +348,8 @@ async def _handle_websocket_message(
         message_type = message.get("type")
         if message_type == "scene_update":
             await _handle_scene_update(websocket, message)
+        elif message_type == "table_action":
+            await _handle_table_action(websocket, message)
         elif message_type == "highlight_marker":
             await _handle_highlight_marker(websocket, message)
         elif message_type == "blank_viewer":

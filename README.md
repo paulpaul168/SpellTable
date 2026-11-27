@@ -63,6 +63,7 @@ A modern, local web-based virtual tabletop for in-person D&D sessions with a phy
 - **Bulk enemy add** with rolled HP and initiative from dice expressions (e.g. `3d8+10`, `+3`)
 - **Encounter history** log for combat events (adds, kills, turn changes, etc.)
 - **Dedicated `/initiative` page** for a table-side display: active turn hero, next up, auto-scrolling list
+- **Player `/table` hub** for a large touch / signage display: initiative, End Turn, fullscreen (Firefox/Android), DM-pushed handouts, optional auto monster art on turn — does not cover the map `/viewer`
 - **Current-turn indicator** overlay on the main viewer when enabled
 
 ### Area of effect and tools
@@ -81,7 +82,7 @@ A modern, local web-based virtual tabletop for in-person D&D sessions with a phy
 - **Sign-in** with JWT-based API auth; **admin** vs **viewer** roles
 - **Campaigns** with membership; per-campaign **diary**, **markdown notes**, and **image gallery**
 - **Tavern** tab: optional in-world business tracking (valuation, tendays, upgrades, ledger)—see campaign diary
-- **Monster** library from **local JSON**, optional **Aurora**, and optional **FC5** (filter tabs in initiative and monster management); spellcasting / spell slots; add-from-library into initiative
+- **Monster** library from **local JSON**, optional **Aurora**, and optional **FC5** (filter tabs in initiative and monster management); spellcasting / spell slots; add-from-library into initiative; optional **monster art** for the table hub (upload in monster management, or BYO `scripts/fetch_ddb_monster_art.py`)
 - **Enemy combat stat block** for the current/selected enemy, with click-to-**roll attacks** (to-hit and damage parsed from action text)
 - **Backup** endpoints for exporting / restoring campaign-related data (admin)
 
@@ -91,6 +92,7 @@ SpellTable does **not** ship Wizards of the Coast, Aurora Builder, or Fight Club
 
 - **Aurora** (`AURORA_ELEMENTS_ROOT`): spell autocomplete + Companion/custom Monster library via a gitignored `docker-compose.aurora.yml` (see `docker-compose.aurora.example.yml`). Official Aurora packs do not include the full Monster Manual.
 - **Fight Club 5e** (`FC5_ROOT`, e.g. `storage/data/fc5`): large XML bestiary (e.g. Complete Compendium). Gitignored; `run.sh` wires it for local demo when present.
+- **D&D Beyond monster art** (optional, offline): `python scripts/fetch_ddb_monster_art.py` downloads art into `storage/monsters/images/` and sets `image_path` on local library entries. Personal/BYO use only; SpellTable never scrapes DDB at runtime.
 
 Public clones work without either. This project is not affiliated with Wizards of the Coast.
 
@@ -109,6 +111,7 @@ Public clones work without either. This project is not affiliated with Wizards o
 - [x] Initiative tracker with live updates, HP, encounter history, and bulk enemy add
 - [x] Combatant tokens with grid snap and footprint sizes
 - [x] Dedicated `/initiative` viewer page with health pips
+- [x] Player `/table` hub (initiative, handouts, fullscreen, End Turn)
 - [x] Admin and player views with Socket.IO sync
 - [x] AoE markers with rotation, staged reveal, and animated effects
 - [x] Gameboard tools: measure, ripple, lightning, shake, night mode, viewer blank
@@ -185,9 +188,10 @@ Enhancements in progress or planned include UI polish for touch tables and the i
    | [http://localhost:3000/viewer](http://localhost:3000/viewer) | Player display |
    | [http://localhost:3000/viewer/campaigns](http://localhost:3000/viewer/campaigns) | Campaign diary, notes, images, tavern (signed in) |
    | [http://localhost:3000/initiative](http://localhost:3000/initiative) | Initiative-only page |
+   | [http://localhost:3000/table](http://localhost:3000/table) | Player table hub (viewer login; initiative + handouts) |
    | [http://localhost:8010](http://localhost:8010) | Backend API (`/health`, `/docs`) |
 
-**Tip:** Keep the admin UI on the DM machine, `/viewer` on the table display, and optionally `/initiative` on a second screen for turn order.
+**Tip:** Keep the admin UI on the DM machine, `/viewer` on the map display, and `/table` on a secondary 55″ touch / Android Firefox signage screen (Fullscreen button in-page). `/initiative` remains a thin turn-order fallback.
 
 ### Manual setup
 
