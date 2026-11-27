@@ -220,7 +220,7 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
                 </section>
 
                 <section className="flex w-[60%] min-w-0 flex-col">
-                    <div className="glass-panel flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl p-4 lg:p-6">
+                    <div className="table-panel flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl p-4 lg:p-6 contain-paint">
                         <div className="mb-3 flex items-start justify-between gap-3">
                             <div className="min-w-0">
                                 <p className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
@@ -245,7 +245,7 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
                                     </p>
                                 )}
                                 {!isFullscreen && (
-                                    <div className="glass-panel rounded-full px-2.5 py-1">
+                                    <div className="table-panel rounded-full px-2.5 py-1">
                                         <div className="flex items-center gap-1.5">
                                             {connectionStatus === 'connected' ? (
                                                 <>
@@ -289,12 +289,16 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
                                     <img
                                         src={media.url}
                                         alt={media.title}
+                                        decoding="async"
+                                        draggable={false}
                                         className="max-h-full max-w-full object-contain"
                                     />
                                 ) : (
                                     <AuthedImage
                                         src={media.url}
                                         alt={media.title}
+                                        decoding="async"
+                                        draggable={false}
                                         className="max-h-full max-w-full object-contain"
                                     />
                                 )
@@ -321,7 +325,7 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
                 </section>
             </div>
 
-            <div className="absolute inset-x-0 bottom-0 z-[1000] flex items-center justify-center gap-3 border-t border-border/40 bg-gameboard/95 px-4 py-3 backdrop-blur-sm lg:gap-4 lg:py-4">
+            <div className="absolute inset-x-0 bottom-0 z-[1000] flex items-center justify-center gap-3 border-t border-border/40 bg-gameboard px-4 py-3 lg:gap-4 lg:py-4">
                 <Button
                     type="button"
                     size="lg"
