@@ -185,9 +185,7 @@ def _apply_turn_change(
     return updated
 
 
-async def _handle_table_action(
-    _websocket: WebSocket, message: dict[str, Any]
-) -> None:
+async def _handle_table_action(_websocket: WebSocket, message: dict[str, Any]) -> None:
     """Constrained next/prev turn from the player table hub."""
     action = message.get("action")
     if action not in {"next_turn", "prev_turn"}:
@@ -207,9 +205,7 @@ async def _handle_table_action(
     if not alive:
         return
 
-    current_index = next(
-        (i for i, e in enumerate(alive) if e.get("isCurrentTurn")), -1
-    )
+    current_index = next((i for i, e in enumerate(alive) if e.get("isCurrentTurn")), -1)
     if action == "next_turn":
         next_index = 0 if current_index == -1 else (current_index + 1) % len(alive)
     else:

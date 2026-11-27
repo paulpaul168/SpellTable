@@ -252,9 +252,7 @@ async def list_portraits(
         if not os.path.isdir(portraits_dir):
             continue
         parent = os.path.relpath(os.path.dirname(portraits_dir), MAPS_DIR)
-        parent_folder = (
-            "" if parent in ("", ".") else parent.replace("\\", "/")
-        )
+        parent_folder = "" if parent in ("", ".") else parent.replace("\\", "/")
         for file in sorted(os.listdir(portraits_dir)):
             if not file.lower().endswith(PORTRAIT_IMAGE_EXTENSIONS):
                 continue
@@ -285,7 +283,11 @@ async def upload_portrait(
 ) -> dict[str, str]:
     """Upload a player portrait into maps/<folder>/portraits/."""
     folder_norm = folder_path.replace("\\", "/").strip("/")
-    if not folder_norm or _is_portraits_path(folder_norm) or ".." in folder_norm.split("/"):
+    if (
+        not folder_norm
+        or _is_portraits_path(folder_norm)
+        or ".." in folder_norm.split("/")
+    ):
         raise HTTPException(status_code=400, detail="Invalid folder")
 
     original = file.filename or "portrait.png"
@@ -295,9 +297,12 @@ async def upload_portrait(
 
     # Prefer character name so auto-match works (e.g. Lyndon.png)
     base_source = (character_name or "").strip() or os.path.splitext(original)[0]
-    safe_base = "".join(
-        c if c.isalnum() or c in "._- " else "_" for c in base_source
-    ).strip(" ._") or "portrait"
+    safe_base = (
+        "".join(c if c.isalnum() or c in "._- " else "_" for c in base_source).strip(
+            " ._"
+        )
+        or "portrait"
+    )
     safe_name = f"{safe_base}{ext}"
 
     portraits_dir = os.path.join(MAPS_DIR, folder_norm, PORTRAITS_DIRNAME)

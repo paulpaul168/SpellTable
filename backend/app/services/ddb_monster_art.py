@@ -28,12 +28,12 @@ _MONSTER_IMAGE_RE = re.compile(
     re.IGNORECASE,
 )
 _LARGE_THUMB_RE = re.compile(
-    r'https://www\.dndbeyond\.com/avatars/thumbnails/\d+/\d+/1000/1000/'
+    r"https://www\.dndbeyond\.com/avatars/thumbnails/\d+/\d+/1000/1000/"
     r'[^"\'\s>&]+\.(?:jpg|jpeg|png|webp)',
     re.IGNORECASE,
 )
 _AVATAR_RE = re.compile(
-    r'https://www\.dndbeyond\.com/avatars/(?!.*(?:/55/55/|/30/30/))'
+    r"https://www\.dndbeyond\.com/avatars/(?!.*(?:/55/55/|/30/30/))"
     r'[^"\'\s>&]+\.(?:jpg|jpeg|png|webp)',
     re.IGNORECASE,
 )
@@ -58,12 +58,7 @@ def http_get(url: str, cookie: str = "") -> tuple[int, bytes, str]:
 
 
 def _clean_url(url: str) -> str:
-    return (
-        url.strip()
-        .replace("&#x27;", "")
-        .replace("&amp;", "&")
-        .split("?", 1)[0]
-    )
+    return url.strip().replace("&#x27;", "").replace("&amp;", "&").split("?", 1)[0]
 
 
 def find_art_url(html: str, monster_name: str = "") -> str | None:
@@ -130,9 +125,7 @@ class DdbArtError(Exception):
         self.status_code = status_code
 
 
-def fetch_monster_art_bytes(
-    name: str, cookie: str = ""
-) -> tuple[bytes, str, str]:
+def fetch_monster_art_bytes(name: str, cookie: str = "") -> tuple[bytes, str, str]:
     """
     Scrape DDB for monster art.
 

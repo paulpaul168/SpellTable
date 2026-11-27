@@ -33,9 +33,7 @@ class TableDisplay(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     handout: TableHandout | None = None
-    auto_show_monster_art: bool = Field(
-        default=False, alias="autoShowMonsterArt"
-    )
+    auto_show_monster_art: bool = Field(default=False, alias="autoShowMonsterArt")
 
 
 class SceneData(BaseModel):
@@ -73,9 +71,7 @@ class SceneData(BaseModel):
         default_factory=list,
         alias="fogOfWar",
     )
-    table_display: TableDisplay | None = Field(
-        default=None, alias="tableDisplay"
-    )
+    table_display: TableDisplay | None = Field(default=None, alias="tableDisplay")
 
 
 class FolderCreateRequest(BaseModel):

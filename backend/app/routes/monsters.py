@@ -15,8 +15,8 @@ from ..core.auth import require_admin_role
 from ..core.constants import MONSTER_IMAGES_DIR
 from ..models.monster import Monster
 from ..models.user import User
-from ..services.aurora_monster_catalog import AuroraMonsterCatalogService
 from ..services import ddb_monster_art
+from ..services.aurora_monster_catalog import AuroraMonsterCatalogService
 from ..services.fc5_monster_catalog import Fc5MonsterCatalogService
 from ..services.monster_service import MonsterService
 
@@ -33,6 +33,7 @@ class MonsterArtApplyRequest(BaseModel):
     save_to_library: bool = Field(default=True, alias="saveToLibrary")
 
     model_config = {"populate_by_name": True}
+
 
 AURORA_PREFIX = "aurora:"
 FC5_PREFIX = "fc5:"
@@ -225,9 +226,7 @@ async def apply_monster_art(
 ) -> dict[str, str]:
     """Promote preview (or re-fetch) to stable art and optionally update library."""
     try:
-        result = ddb_monster_art.apply_art(
-            body.name, preview_path=body.preview_path
-        )
+        result = ddb_monster_art.apply_art(body.name, preview_path=body.preview_path)
     except ddb_monster_art.DdbArtError as e:
         raise HTTPException(status_code=e.status_code, detail=str(e)) from e
 
