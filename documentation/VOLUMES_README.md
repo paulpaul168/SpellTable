@@ -10,6 +10,7 @@ SpellTable/
 │   ├── data/              # SQLite DB + optional BYO Aurora/FC5
 │   ├── logs/
 │   ├── maps/
+│   ├── map_tiles/         # Generated XYZ WebP pyramids (auto-created)
 │   ├── scenes/
 │   ├── sounds/
 │   ├── campaign_images/

@@ -190,7 +190,7 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
     const [isDisplayCalculatorOpen, setIsDisplayCalculatorOpen] = useState(false);
     const [isGridSettingsOpen, setIsGridSettingsOpen] = useState(false);
     const [isBackupDialogOpen, setIsBackupDialogOpen] = useState(false);
-    const [hideInvisibleMaps, setHideInvisibleMaps] = useState(false);
+    const [hideInvisibleMaps, setHideInvisibleMaps] = useState(true);
     const [highlightedMarkerId, setHighlightedMarkerId] = useState<string | null>(null);
     const [highlightedFogOfWarId, setHighlightedFogOfWarId] = useState<string | null>(null);
     const [locatePulse, setLocatePulse] = useState<{ entryId: string; pulseId: number } | null>(

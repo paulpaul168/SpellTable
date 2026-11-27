@@ -7,14 +7,24 @@ import os
 import shutil
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Body,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    UploadFile,
+)
+from fastapi.responses import FileResponse, JSONResponse
 from loguru import logger
 
 from ..core.auth import require_admin_role
 from ..core.constants import MAPS_DIR, SCENES_DIR
 from ..models.map import FolderItem, FolderRenameRequest, MapData, MapOrderRequest
 from ..models.user import User
+from ..services import map_tiles
 
 router = APIRouter()
 
@@ -246,6 +256,7 @@ async def delete_folder(
 
     try:
         shutil.rmtree(full_path)
+        map_tiles.delete_tiles_under_folder(folder_path)
         return {"message": f"Folder '{folder_path}' deleted successfully"}
     except (OSError, shutil.Error) as e:
         raise HTTPException(status_code=500, detail=str(e)) from e
@@ -310,11 +321,37 @@ async def rename_folder(
                 continue
 
     _update_scene_map_folders(folder_path, new_folder)
+    map_tiles.rename_tiles_under_folder(folder_path, new_folder)
     return {"message": "Folder renamed successfully"}
+
+
+def _map_rel_path(folder: str | None, filename: str) -> str:
+    if folder:
+        return f"{folder.replace(chr(92), '/').strip('/')}/{filename}"
+    return filename
+
+
+def _schedule_tile_generation(
+    background_tasks: BackgroundTasks,
+    rel_path: str,
+    *,
+    force: bool = False,
+) -> None:
+    if not map_tiles.is_tileable(rel_path):
+        return
+
+    def _run() -> None:
+        try:
+            map_tiles.generate_tiles_for_map(rel_path, force=force)
+        except Exception as e:
+            logger.exception(f"Background tile generation failed for {rel_path}: {e}")
+
+    background_tasks.add_task(_run)
 
 
 @router.post("/upload")
 async def upload_map(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     folder: str | None = Form(None),
     _current_user: User = Depends(require_admin_role),
@@ -338,11 +375,102 @@ async def upload_map(
             order.append(file.filename)
             _write_order(folder or None, order)
 
+        rel_path = _map_rel_path(folder, file.filename)
+        _schedule_tile_generation(background_tasks, rel_path, force=True)
+
         return {
             "filename": file.filename,
             "folder": "" if folder is None else folder,
         }
     except OSError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@router.get("/tiles/meta/{path:path}")
+async def get_map_tile_meta(
+    path: str,
+    background_tasks: BackgroundTasks,
+) -> JSONResponse:
+    """Return tile pyramid metadata; kicks off background tiling when missing."""
+    try:
+        if not map_tiles.is_tileable(path):
+            raise HTTPException(status_code=400, detail="Map format is not tileable")
+        source = map_tiles.source_path_for_rel(path)
+        if not source.is_file():
+            raise HTTPException(status_code=404, detail=f"Map not found: {path}")
+        meta, should_generate = map_tiles.get_or_start_tile_meta(path)
+        if should_generate:
+            _schedule_tile_generation(background_tasks, path)
+        cache = (
+            "public, max-age=86400"
+            if meta.get("ready")
+            else "public, max-age=5"
+        )
+        return JSONResponse(content=meta, headers={"Cache-Control": cache})
+    except HTTPException:
+        raise
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except OSError as e:
+        logger.exception(f"OSError in get_map_tile_meta: {e}")
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@router.get("/tiles/overview/{path:path}")
+async def get_map_tile_overview(path: str) -> FileResponse:
+    """Low-res overview image used as underlay / thumbnail."""
+    try:
+        if not map_tiles.is_tileable(path):
+            raise HTTPException(status_code=400, detail="Map format is not tileable")
+        overview = map_tiles.get_overview_file(path)
+        return FileResponse(
+            overview,
+            media_type="image/webp",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+    except HTTPException:
+        raise
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except OSError as e:
+        logger.exception(f"OSError in get_map_tile_overview: {e}")
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@router.get("/tiles/{z}/{x}/{y}/{path:path}")
+async def get_map_tile(
+    z: int,
+    x: int,
+    y: int,
+    path: str,
+    background_tasks: BackgroundTasks,
+) -> FileResponse:
+    """Serve a single WebP map tile; starts background tiling if not ready."""
+    try:
+        if z < 0 or x < 0 or y < 0:
+            raise HTTPException(status_code=400, detail="Invalid tile coordinates")
+        if not map_tiles.is_tileable(path):
+            raise HTTPException(status_code=400, detail="Map format is not tileable")
+        if not map_tiles.tiles_are_fresh(path):
+            _schedule_tile_generation(background_tasks, path)
+        tile = map_tiles.get_tile_file(path, z, x, y)
+        return FileResponse(
+            tile,
+            media_type="image/webp",
+            headers={"Cache-Control": "public, max-age=31536000, immutable"},
+        )
+    except HTTPException:
+        raise
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except OSError as e:
+        logger.exception(f"OSError in get_map_tile: {e}")
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
@@ -365,7 +493,10 @@ async def get_map(path: str) -> FileResponse:
             if not found:
                 raise HTTPException(status_code=404, detail=f"Map not found: {path}")
 
-        return FileResponse(file_path)
+        return FileResponse(
+            file_path,
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
     except HTTPException:
         raise
     except OSError as e:
@@ -496,6 +627,10 @@ async def rename_map(
             order.append(new_name)
         _write_order(folder, order)
 
+        old_rel = _map_rel_path(folder, file_name)
+        new_rel = _map_rel_path(folder, new_name)
+        map_tiles.rename_tiles_for_map(old_rel, new_rel)
+
         return {
             "message": f"Map renamed from '{file_name}' to '{new_name}'",
             "scenes_updated": scenes_updated,
@@ -556,6 +691,11 @@ async def move_map(
         _update_scene_map_folders(
             source_folder_key or "", target_folder, map_name=file_name
         )
+
+        old_rel = _map_rel_path(source_folder_key, file_name)
+        new_rel = _map_rel_path(target_folder, file_name)
+        map_tiles.rename_tiles_for_map(old_rel, new_rel)
+
         # Also set folder on scene refs that only matched by name when source was root
         if not source_folder_key:
             for scene_path in _walk_scene_json_files():
@@ -612,10 +752,13 @@ async def delete_map(
     try:
         map_data = find_map_in_structure(file_name)
         folder_path, file_path = get_map_paths(file_name, map_data)
+        folder = map_data.get("folder") or None
+        rel_path = _map_rel_path(folder, file_name)
+
         delete_map_file(file_path)
         delete_map_data_file(folder_path, file_name)
+        map_tiles.delete_tiles_for_map(rel_path)
 
-        folder = map_data.get("folder") or None
         order = [n for n in _read_order(folder) if n != file_name]
         _write_order(folder, order)
 

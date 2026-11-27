@@ -22,7 +22,9 @@ FRONTEND_PID=$!
 # Open the frontend in the browser
 export WAYLAND_DISPLAY=wayland-1
 export XDG_RUNTIME_DIR=/run/user/0
-chromium   --enable-features=UseOzonePlatform   --ozone-platform=wayland   --disable-gpu   --disable-software-rasterizer   --no-sandbox   --kiosk http://localhost:3000/viewer &
+# Prefer GPU compositing for large CSS-transformed / tiled maps.
+# If the device has no usable GPU, fall back by adding --disable-gpu.
+chromium   --enable-features=UseOzonePlatform   --ozone-platform=wayland   --no-sandbox   --kiosk http://localhost:3000/viewer &
 CHROME_PID=$!
 
 

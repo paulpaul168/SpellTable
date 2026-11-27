@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback, memo, useMemo } from 'react';
 import { MapData } from '@/types/map';
 import { EyeOff } from 'lucide-react';
-import {getApiUrl} from "@/utils/api";
 import { createThrottledLiveSync, type LiveSyncOptions } from '@/utils/liveSync';
+import { MapTileLayer } from '@/components/MapTileLayer';
 
 interface MapProps {
     map: MapData;
@@ -22,32 +22,6 @@ interface MapProps {
     onOpenAoEPalette?: () => void;
 }
 
-// Update image source URL to include folder path if available
-const getMapImageUrl = (map: MapData) => {
-    const API_BASE_URL = getApiUrl();
-    const baseUrl = `${API_BASE_URL}/maps/file`;
-
-    // Add debugging log
-    console.log("Getting map URL for:", map);
-
-    if (map.folder) {
-        // Use both folder and filename but make sure to encode them correctly
-        // Using a different pattern that might be more reliable with the backend
-        const encodedPath = `${encodeURIComponent(map.folder)}/${encodeURIComponent(map.name)}`;
-        console.log(`Map in folder encoded path: ${encodedPath}`);
-
-        // Try alternative approach - send folder and filename separately
-        const url = `${baseUrl}/${encodedPath}`;
-        console.log("Final URL:", url);
-        return url;
-    }
-
-    console.log(`Map without folder: ${map.name}`);
-    const url = `${baseUrl}/${encodeURIComponent(map.name)}`;
-    console.log("Final URL:", url);
-    return url;
-};
-
 export const Map = memo(function Map({
     map,
     isActive,
@@ -62,14 +36,12 @@ export const Map = memo(function Map({
     const [rotation, setRotation] = useState(map.data.rotation || 0);
     const [mapScale, setMapScale] = useState(map.data.scale);
     const [currentDisplayPos, setCurrentDisplayPos] = useState({ x: 0, y: 0 });
-    const [highlightedMarkerId, setHighlightedMarkerId] = useState<string | null>(null);
     const [isMapDragging, setIsMapDragging] = useState(false);
 
     // Use refs for tracking state that shouldn't trigger re-renders
     const lastUpdateRef = useRef<number>(0);
     const isDraggingRef = useRef(false);
     const dragRef = useRef<HTMLDivElement>(null);
-    const imageRef = useRef<HTMLImageElement>(null);
     const mouseDragOffsetRef = useRef<{ x: number, y: number }>({ x: 0, y: 0 });
     const positionRef = useRef(position);
 
@@ -207,9 +179,10 @@ export const Map = memo(function Map({
             transformOrigin: 'top left', // Use top left as transform origin consistently
             zIndex,
             opacity: map.data.isHidden ? (isViewerMode ? 0 : 0.4) : 1,
-            pointerEvents: map.data.isHidden ? (isViewerMode ? 'none' : 'auto') : 'auto'
+            pointerEvents: map.data.isHidden ? (isViewerMode ? 'none' : 'auto') : 'auto',
+            willChange: isMapDragging ? 'transform' : undefined,
         } as React.CSSProperties;
-    }, [currentDisplayPos, rotation, getEffectiveScale, scale, zIndex, map.data.isHidden, isViewerMode]);
+    }, [currentDisplayPos, rotation, getEffectiveScale, scale, zIndex, map.data.isHidden, isViewerMode, isMapDragging]);
 
     // Create a throttled update function to reduce number of updates
     const throttledUpdate = useCallback((updateData: Partial<MapData['data']>) => {
@@ -375,29 +348,8 @@ export const Map = memo(function Map({
         }
     };
 
-    // Get the map's URL
-    const getMapUrl = () => {
-        const folder = map.folder?.replace(/^\/+/, '') ?? '';
-        const filePath = folder
-            ? `${folder}/${encodeURIComponent(map.name)}`
-            : encodeURIComponent(map.name);
-        return `${getApiUrl()}/maps/file/${filePath}`;
-    };
-
-
-
-    // Handler for highlighting a marker
-    const handleHighlightMarker = useCallback((markerId: string) => {
-        setHighlightedMarkerId(markerId);
-
-        // Clear the highlight after a short delay
-        setTimeout(() => {
-            setHighlightedMarkerId(null);
-        }, 2100); // Slightly longer than the animation duration
-    }, []);
-
     // For rendering, use the calculated display position
-    const effectiveScale = getEffectiveScale();
+    const effectiveScale = getEffectiveScale() * (scale || 1);
 
     // Handle double click to open AoE palette
     const handleDoubleClick = (e: React.MouseEvent) => {
@@ -421,13 +373,14 @@ export const Map = memo(function Map({
                 onDoubleClick={handleDoubleClick}
                 title={mapsLocked && isActive ? 'Maps are locked' : undefined}
             >
-                <img
-                    ref={imageRef}
-                    src={getMapUrl()}
+                <MapTileLayer
+                    mapName={map.name}
+                    folder={map.folder}
+                    effectiveScale={effectiveScale}
+                    offsetX={currentDisplayPos.x}
+                    offsetY={currentDisplayPos.y}
+                    rotationDeg={rotation}
                     alt={map.name}
-                    className="max-w-none pointer-events-none"
-                    style={{ display: 'block' }}
-                    onDragStart={e => e.preventDefault()}
                 />
 
                 {/* Show a visual indicator for hidden maps */}

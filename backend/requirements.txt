@@ -39,6 +39,8 @@ opentelemetry-api==1.45.1
     # via fastapi
 passlib==1.7.4
     # via spelltable-backend
+pillow==13.0.0
+    # via spelltable-backend
 pyasn1==0.6.5
     # via
     #   python-jose

@@ -84,6 +84,7 @@ def resolve_storage_root() -> Path:
 STORAGE_ROOT = resolve_storage_root()
 DATA_DIR = STORAGE_ROOT / "data"
 MAPS_DIR = str(STORAGE_ROOT / "maps")
+MAP_TILES_DIR = str(STORAGE_ROOT / "map_tiles")
 SCENES_DIR = str(STORAGE_ROOT / "scenes")
 CAMPAIGN_IMAGES_DIR = str(STORAGE_ROOT / "campaign_images")
 MONSTERS_DIR = str(STORAGE_ROOT / "monsters")
@@ -94,6 +95,7 @@ for _path in (
     STORAGE_ROOT,
     DATA_DIR,
     Path(MAPS_DIR),
+    Path(MAP_TILES_DIR),
     Path(SCENES_DIR),
     Path(CAMPAIGN_IMAGES_DIR),
     Path(MONSTERS_DIR),
