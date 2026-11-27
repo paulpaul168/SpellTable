@@ -1286,7 +1286,7 @@ export const InitiativeSidebar = forwardRef<
 
             {isAdmin && (
                 <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
-                    <DialogContent className="sm:max-w-md">
+                    <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
                         <DialogHeader>
                             <DialogTitle>Add to Initiative</DialogTitle>
                             <DialogDescription>
@@ -1294,10 +1294,10 @@ export const InitiativeSidebar = forwardRef<
                             </DialogDescription>
                         </DialogHeader>
 
-                        <div className="space-y-5">
+                        <div className="min-w-0 space-y-5">
                             <div className="space-y-2">
                                 <Label className="text-xs text-muted-foreground">Player</Label>
-                                <div className="flex gap-2">
+                                <div className="flex min-w-0 items-center gap-2">
                                     <Input
                                         ref={playerNameRef}
                                         type="text"
@@ -1305,6 +1305,7 @@ export const InitiativeSidebar = forwardRef<
                                         value={playerName}
                                         onChange={(e) => setPlayerName(e.target.value)}
                                         list="playerNames"
+                                        className="w-auto min-w-0 flex-1"
                                     />
                                     <Input
                                         type="number"
@@ -1316,9 +1317,14 @@ export const InitiativeSidebar = forwardRef<
                                                 addPlayerEntry();
                                             }
                                         }}
-                                        className="w-20"
+                                        className="w-16 shrink-0"
                                     />
-                                    <Button onClick={addPlayerEntry} size="icon" variant="outline">
+                                    <Button
+                                        onClick={addPlayerEntry}
+                                        size="icon"
+                                        variant="outline"
+                                        className="shrink-0"
+                                    >
                                         <Plus className="h-4 w-4" />
                                     </Button>
                                 </div>
@@ -1333,21 +1339,20 @@ export const InitiativeSidebar = forwardRef<
 
                             <div className="space-y-2">
                                 <Label className="text-xs text-muted-foreground">Enemy</Label>
-                                <div className="flex gap-2">
-                                    <Input
-                                        ref={enemyNameRef}
-                                        type="text"
-                                        placeholder="Enemy name"
-                                        value={enemyName}
-                                        onChange={(e) => setEnemyName(e.target.value)}
-                                        className="flex-1"
-                                    />
+                                <Input
+                                    ref={enemyNameRef}
+                                    type="text"
+                                    placeholder="Enemy name"
+                                    value={enemyName}
+                                    onChange={(e) => setEnemyName(e.target.value)}
+                                />
+                                <div className="flex min-w-0 items-center gap-2">
                                     <Input
                                         type="text"
                                         placeholder="HP / 5d6+6"
                                         value={enemyHP}
                                         onChange={(e) => setEnemyHP(e.target.value)}
-                                        className="w-24"
+                                        className="w-auto min-w-0 flex-1"
                                     />
                                     <Input
                                         type="text"
@@ -1359,9 +1364,14 @@ export const InitiativeSidebar = forwardRef<
                                                 addEnemyEntry();
                                             }
                                         }}
-                                        className="w-24"
+                                        className="w-24 shrink-0"
                                     />
-                                    <Button onClick={addEnemyEntry} size="icon" variant="outline">
+                                    <Button
+                                        onClick={addEnemyEntry}
+                                        size="icon"
+                                        variant="outline"
+                                        className="shrink-0"
+                                    >
                                         <Plus className="h-4 w-4" />
                                     </Button>
                                 </div>
@@ -1373,12 +1383,12 @@ export const InitiativeSidebar = forwardRef<
                                 <Label className="text-xs text-muted-foreground">
                                     From monster library
                                 </Label>
-                                <div className="flex gap-2">
+                                <div className="flex min-w-0 items-center gap-2">
                                     <Input
                                         type="number"
                                         min={1}
                                         placeholder="#"
-                                        className="w-16"
+                                        className="w-14 shrink-0"
                                         value={libraryCount}
                                         onChange={(e) => setLibraryCount(e.target.value)}
                                     />
@@ -1387,7 +1397,7 @@ export const InitiativeSidebar = forwardRef<
                                         placeholder="Search library…"
                                         value={libraryQuery}
                                         onChange={(e) => setLibraryQuery(e.target.value)}
-                                        className="flex-1"
+                                        className="w-auto min-w-0 flex-1"
                                     />
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2">
@@ -1452,9 +1462,9 @@ export const InitiativeSidebar = forwardRef<
                                             .map((m) => (
                                                 <li
                                                     key={`local-${m.name}`}
-                                                    className="flex items-center justify-between gap-2"
+                                                    className="flex min-w-0 items-center justify-between gap-2"
                                                 >
-                                                    <span className="truncate">
+                                                    <span className="min-w-0 truncate">
                                                         {m.name}{' '}
                                                         <span className="text-xs text-muted-foreground">
                                                             local · AC {m.armor.ac} · HP{' '}
@@ -1485,9 +1495,9 @@ export const InitiativeSidebar = forwardRef<
                                             .map((m) => (
                                                 <li
                                                     key={`aurora-${m.id}`}
-                                                    className="flex items-center justify-between gap-2"
+                                                    className="flex min-w-0 items-center justify-between gap-2"
                                                 >
-                                                    <span className="truncate">
+                                                    <span className="min-w-0 truncate">
                                                         {m.name}{' '}
                                                         <span className="text-xs text-muted-foreground">
                                                             aurora · AC {m.ac ?? '—'} · HP{' '}
@@ -1513,9 +1523,9 @@ export const InitiativeSidebar = forwardRef<
                                         filteredFc5ForLibrary.map((m) => (
                                             <li
                                                 key={`fc5-${m.id}`}
-                                                className="flex items-center justify-between gap-2"
+                                                className="flex min-w-0 items-center justify-between gap-2"
                                             >
-                                                <span className="truncate">
+                                                <span className="min-w-0 truncate">
                                                     {m.name}{' '}
                                                     <span className="text-xs text-muted-foreground">
                                                         fc5 · AC {m.ac ?? '—'} · HP{' '}
@@ -1571,7 +1581,7 @@ export const InitiativeSidebar = forwardRef<
                                 <Label className="text-xs text-muted-foreground">
                                     Bulk enemies (rolled HP &amp; initiative)
                                 </Label>
-                                <div className="grid grid-cols-[4rem_1fr] gap-2">
+                                <div className="flex min-w-0 items-center gap-2">
                                     <Input
                                         type="number"
                                         placeholder="#"
@@ -1579,22 +1589,24 @@ export const InitiativeSidebar = forwardRef<
                                         min={1}
                                         value={enemyCount}
                                         onChange={(e) => setEnemyCount(e.target.value)}
+                                        className="w-14 shrink-0"
                                     />
                                     <Input
                                         ref={bulkEnemyNameRef}
                                         type="text"
-                                        placeholder="Base name (e.g. Goblin → Goblin_1, Goblin_2…)"
+                                        placeholder="Base name (e.g. Goblin)"
                                         value={bulkEnemyName}
                                         onChange={(e) => setBulkEnemyName(e.target.value)}
+                                        className="w-auto min-w-0 flex-1"
                                     />
                                 </div>
-                                <div className="flex gap-2">
+                                <div className="flex min-w-0 items-center gap-2">
                                     <Input
                                         type="text"
                                         placeholder="HP dice (5d6+6)"
                                         value={bulkEnemyHP}
                                         onChange={(e) => setBulkEnemyHP(e.target.value)}
-                                        className="flex-1"
+                                        className="w-auto min-w-0 flex-1"
                                     />
                                     <Input
                                         type="text"
@@ -1606,12 +1618,13 @@ export const InitiativeSidebar = forwardRef<
                                                 addBulkEnemyEntries();
                                             }
                                         }}
-                                        className="w-24"
+                                        className="w-24 shrink-0"
                                     />
                                     <Button
                                         onClick={addBulkEnemyEntries}
                                         size="icon"
                                         variant="outline"
+                                        className="shrink-0"
                                         title="Add multiple enemies with rolled HP and initiative"
                                     >
                                         <Plus className="h-4 w-4" />
