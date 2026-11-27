@@ -31,7 +31,15 @@ from ..services import comfyui, map_layers, map_tiles
 router = APIRouter()
 
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".svg")
+PORTRAIT_IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
 ORDER_FILENAME = ".order.json"
+PORTRAITS_DIRNAME = "portraits"
+
+
+def _is_portraits_path(relative: str) -> bool:
+    """True if relative path is or is under a portraits/ directory."""
+    parts = relative.replace("\\", "/").strip("/").split("/")
+    return any(p.lower() == PORTRAITS_DIRNAME for p in parts if p)
 
 
 def ensure_folder_exists(folder_path: str) -> None:
@@ -107,6 +115,8 @@ def get_folder_structure() -> list[FolderItem]:
         if rel_path == "" or rel_path == ".":
             continue
         rel_path = rel_path.replace("\\", "/")
+        if _is_portraits_path(rel_path):
+            continue
         parent_raw = os.path.dirname(rel_path)
         parent = parent_raw.replace("\\", "/") if parent_raw else None
         folder_name = os.path.basename(rel_path)
@@ -132,6 +142,8 @@ def get_maps_in_structure() -> list[dict[str, Any]]:
                     continue
                 rel_path = os.path.relpath(root, MAPS_DIR) if root != MAPS_DIR else ""
                 folder = None if rel_path in ("", ".") else rel_path.replace("\\", "/")
+                if folder and _is_portraits_path(folder):
+                    continue
                 maps.append({"name": file, "folder": folder})
 
     return _sort_maps(maps)
@@ -212,6 +224,127 @@ async def list_folders(
     return {"folders": folders}
 
 
+@router.get("/portraits")
+async def list_portraits(
+    folder: str | None = Query(
+        default=None,
+        description="Map folder whose portraits/ dir to list (all if omitted)",
+    ),
+    _current_user: User = Depends(require_admin_role),
+) -> dict[str, list[dict[str, str]]]:
+    """List player portrait images under maps/*/portraits/."""
+    portraits: list[dict[str, str]] = []
+
+    if folder:
+        folder_norm = folder.replace("\\", "/").strip("/")
+        if _is_portraits_path(folder_norm):
+            raise HTTPException(status_code=400, detail="Invalid folder")
+        search_roots = [os.path.join(MAPS_DIR, folder_norm, PORTRAITS_DIRNAME)]
+    else:
+        search_roots = []
+        for root, dirs, _files in os.walk(MAPS_DIR):
+            # Only scan portraits dirs; don't descend into them for nested walks
+            if PORTRAITS_DIRNAME in dirs:
+                search_roots.append(os.path.join(root, PORTRAITS_DIRNAME))
+            dirs[:] = [d for d in dirs if d.lower() != PORTRAITS_DIRNAME]
+
+    for portraits_dir in search_roots:
+        if not os.path.isdir(portraits_dir):
+            continue
+        parent = os.path.relpath(os.path.dirname(portraits_dir), MAPS_DIR)
+        parent_folder = (
+            "" if parent in ("", ".") else parent.replace("\\", "/")
+        )
+        for file in sorted(os.listdir(portraits_dir)):
+            if not file.lower().endswith(PORTRAIT_IMAGE_EXTENSIONS):
+                continue
+            if parent_folder:
+                rel = f"{parent_folder}/{PORTRAITS_DIRNAME}/{file}"
+            else:
+                rel = f"{PORTRAITS_DIRNAME}/{file}"
+            portraits.append(
+                {
+                    "folder": parent_folder,
+                    "name": file,
+                    "path": rel.replace("\\", "/"),
+                }
+            )
+
+    return {"portraits": portraits}
+
+
+@router.post("/portraits/{folder_path:path}")
+async def upload_portrait(
+    folder_path: str,
+    file: UploadFile = File(...),
+    character_name: str | None = Form(
+        default=None,
+        description="Rename file to this character (keeps extension)",
+    ),
+    _current_user: User = Depends(require_admin_role),
+) -> dict[str, str]:
+    """Upload a player portrait into maps/<folder>/portraits/."""
+    folder_norm = folder_path.replace("\\", "/").strip("/")
+    if not folder_norm or _is_portraits_path(folder_norm) or ".." in folder_norm.split("/"):
+        raise HTTPException(status_code=400, detail="Invalid folder")
+
+    original = file.filename or "portrait.png"
+    ext = os.path.splitext(original)[1].lower()
+    if ext not in PORTRAIT_IMAGE_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Unsupported image type")
+
+    # Prefer character name so auto-match works (e.g. Lyndon.png)
+    base_source = (character_name or "").strip() or os.path.splitext(original)[0]
+    safe_base = "".join(
+        c if c.isalnum() or c in "._- " else "_" for c in base_source
+    ).strip(" ._") or "portrait"
+    safe_name = f"{safe_base}{ext}"
+
+    portraits_dir = os.path.join(MAPS_DIR, folder_norm, PORTRAITS_DIRNAME)
+    ensure_folder_exists(portraits_dir)
+    dest = os.path.join(portraits_dir, safe_name)
+    content = await file.read()
+    with open(dest, "wb") as buffer:
+        buffer.write(content)
+
+    relative = f"{folder_norm}/{PORTRAITS_DIRNAME}/{safe_name}".replace("\\", "/")
+    return {
+        "message": "Portrait uploaded successfully",
+        "path": relative,
+        "name": safe_name,
+        "folder": folder_norm,
+    }
+
+
+@router.delete("/portraits/file/{image_path:path}")
+async def delete_portrait(
+    image_path: str,
+    _current_user: User = Depends(require_admin_role),
+) -> dict[str, str]:
+    """Delete a player portrait file (must be under a portraits/ directory)."""
+    normalized = image_path.replace("\\", "/").lstrip("/")
+    if (
+        not normalized
+        or ".." in normalized.split("/")
+        or not _is_portraits_path(normalized)
+    ):
+        raise HTTPException(status_code=400, detail="Invalid portrait path")
+
+    root = os.path.realpath(MAPS_DIR)
+    file_path = os.path.realpath(os.path.join(MAPS_DIR, normalized))
+    if file_path != root and not file_path.startswith(root + os.sep):
+        raise HTTPException(status_code=400, detail="Invalid portrait path")
+    if not os.path.isfile(file_path):
+        raise HTTPException(status_code=404, detail="Portrait not found")
+
+    try:
+        os.remove(file_path)
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+    return {"message": "Portrait deleted successfully", "path": normalized}
+
+
 @router.put("/order")
 async def set_map_order(
     request: MapOrderRequest,
@@ -228,21 +361,31 @@ async def set_map_order(
 
 @router.post("/folder")
 async def create_folder(
-    folder_data: dict[str, str] = Body(...),
+    folder_data: dict[str, str | None] = Body(...),
     _current_user: User = Depends(require_admin_role),
 ) -> dict[str, str]:
     """Create a new folder in the maps directory."""
-    folder_name = folder_data.get("folder_name")
-    parent_folder = folder_data.get("parent_folder")
+    folder_name = (
+        folder_data.get("folder_name") or folder_data.get("name") or ""
+    ).strip()
+    parent_folder = folder_data.get("parent_folder") or folder_data.get("parent")
 
     if not folder_name:
         raise HTTPException(status_code=400, detail="Folder name is required")
+    if "/" in folder_name or "\\" in folder_name or folder_name in (".", ".."):
+        raise HTTPException(status_code=400, detail="Invalid folder name")
 
     folder_path = (
         os.path.join(MAPS_DIR, parent_folder, folder_name)
         if parent_folder
         else os.path.join(MAPS_DIR, folder_name)
     )
+
+    # Reject path traversal via parent
+    if parent_folder:
+        parent_norm = str(parent_folder).replace("\\", "/").strip("/")
+        if ".." in parent_norm.split("/"):
+            raise HTTPException(status_code=400, detail="Invalid parent folder")
 
     try:
         os.makedirs(folder_path, exist_ok=True)

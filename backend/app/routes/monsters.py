@@ -9,16 +9,30 @@ from pathlib import Path
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 
 from ..core.auth import require_admin_role
 from ..core.constants import MONSTER_IMAGES_DIR
 from ..models.monster import Monster
 from ..models.user import User
 from ..services.aurora_monster_catalog import AuroraMonsterCatalogService
+from ..services import ddb_monster_art
 from ..services.fc5_monster_catalog import Fc5MonsterCatalogService
 from ..services.monster_service import MonsterService
 
 router = APIRouter()
+
+
+class MonsterArtPreviewRequest(BaseModel):
+    name: str = Field(min_length=1)
+
+
+class MonsterArtApplyRequest(BaseModel):
+    name: str = Field(min_length=1)
+    preview_path: str | None = Field(default=None, alias="previewPath")
+    save_to_library: bool = Field(default=True, alias="saveToLibrary")
+
+    model_config = {"populate_by_name": True}
 
 AURORA_PREFIX = "aurora:"
 FC5_PREFIX = "fc5:"
@@ -190,6 +204,42 @@ async def get_monster_image(image_path: str) -> FileResponse:
     if not file_path.is_file():
         raise HTTPException(status_code=404, detail="Image not found")
     return FileResponse(file_path)
+
+
+@router.post("/art/preview", status_code=200)
+async def preview_monster_art(
+    body: MonsterArtPreviewRequest,
+    _current_user: User = Depends(require_admin_role),
+) -> dict[str, str]:
+    """Fetch D&D Beyond art into a temp preview file (admin, BYO)."""
+    try:
+        return ddb_monster_art.save_preview(body.name)
+    except ddb_monster_art.DdbArtError as e:
+        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+
+
+@router.post("/art/apply", status_code=200)
+async def apply_monster_art(
+    body: MonsterArtApplyRequest,
+    _current_user: User = Depends(require_admin_role),
+) -> dict[str, str]:
+    """Promote preview (or re-fetch) to stable art and optionally update library."""
+    try:
+        result = ddb_monster_art.apply_art(
+            body.name, preview_path=body.preview_path
+        )
+    except ddb_monster_art.DdbArtError as e:
+        raise HTTPException(status_code=e.status_code, detail=str(e)) from e
+
+    image_path = result["image_path"]
+    if body.save_to_library:
+        service = MonsterService()
+        monster = service.load_monster(body.name.strip())
+        if monster is not None:
+            updated = monster.model_copy(update={"image_path": image_path})
+            service.update_monster(body.name.strip(), updated)
+
+    return result
 
 
 @router.post("/{monster_name}/image", status_code=200)

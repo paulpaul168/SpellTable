@@ -82,7 +82,8 @@ A modern, local web-based virtual tabletop for in-person D&D sessions with a phy
 - **Sign-in** with JWT-based API auth; **admin** vs **viewer** roles
 - **Campaigns** with membership; per-campaign **diary**, **markdown notes**, and **image gallery**
 - **Tavern** tab: optional in-world business tracking (valuation, tendays, upgrades, ledger)—see campaign diary
-- **Monster** library from **local JSON**, optional **Aurora**, and optional **FC5** (filter tabs in initiative and monster management); spellcasting / spell slots; add-from-library into initiative; optional **monster art** for the table hub (upload in monster management, or BYO `scripts/fetch_ddb_monster_art.py`)
+- **Monster** library from **local JSON**, optional **Aurora**, and optional **FC5** (filter tabs in initiative and monster management); spellcasting / spell slots; add-from-library into initiative; optional **monster art** for the table hub (upload, right-click **Fetch monster art** from D&D Beyond in initiative, or BYO `scripts/fetch_ddb_monster_art.py`)
+- **Player portraits** under `storage/maps/<folder>/portraits/` — right-click a player in initiative → **Set portrait** / **Auto-match portrait** (filename vs player name); auto-applied when adding a player if a match exists (excluded from the map library)
 - **Enemy combat stat block** for the current/selected enemy, with click-to-**roll attacks** (to-hit and damage parsed from action text)
 - **Backup** endpoints for exporting / restoring campaign-related data (admin)
 
@@ -92,7 +93,7 @@ SpellTable does **not** ship Wizards of the Coast, Aurora Builder, or Fight Club
 
 - **Aurora** (`AURORA_ELEMENTS_ROOT`): spell autocomplete + Companion/custom Monster library via a gitignored `docker-compose.aurora.yml` (see `docker-compose.aurora.example.yml`). Official Aurora packs do not include the full Monster Manual.
 - **Fight Club 5e** (`FC5_ROOT`, e.g. `storage/data/fc5`): large XML bestiary (e.g. Complete Compendium). Gitignored; `run.sh` wires it for local demo when present.
-- **D&D Beyond monster art** (optional, offline): `python scripts/fetch_ddb_monster_art.py` downloads art into `storage/monsters/images/` and sets `image_path` on local library entries. Personal/BYO use only; SpellTable never scrapes DDB at runtime.
+- **D&D Beyond monster art** (optional, BYO): offline `python scripts/fetch_ddb_monster_art.py`, or admin on-demand preview/apply via initiative context menu (`POST /monsters/art/preview|apply`). Personal use only; viewers/table hub never scrape DDB.
 
 Public clones work without either. This project is not affiliated with Wizards of the Coast.
 

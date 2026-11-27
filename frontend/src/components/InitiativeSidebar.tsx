@@ -11,9 +11,12 @@ import { createPortal } from 'react-dom';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { useToast } from './ui/use-toast';
-import { Plus, Trash2, ChevronDown, ChevronUp, Eye, EyeOff, Skull, X, ChevronRight, ScrollText, MapPin, MapPinOff, Pencil, Crosshair } from 'lucide-react';
+import { Plus, Trash2, ChevronDown, ChevronUp, Eye, EyeOff, Skull, X, ChevronRight, ScrollText, MapPin, MapPinOff, Pencil, Crosshair, Image as ImageIcon, UserRound } from 'lucide-react';
 import { EncounterHistoryEntry, InitiativeEntry } from '../types/map';
 import type { AuroraMonsterSummary, Fc5MonsterSummary, Monster } from '@/types/monster';
+import { CombatantArtDialog } from '@/components/CombatantArtDialog';
+import { PlayerPortraitDialog } from '@/components/PlayerPortraitDialog';
+import { findPortraitForPlayer } from '@/services/portraits';
 import { applyTurnChangeToEntries } from '@/utils/turnMovementTrail';
 import {
     DndContext,
@@ -190,6 +193,10 @@ export const InitiativeSidebar = forwardRef<
     const [editInitiative, setEditInitiative] = useState('');
     const [editHP, setEditHP] = useState('');
     const [editInitialHP, setEditInitialHP] = useState('');
+    const [artDialogEntryId, setArtDialogEntryId] = useState<string | null>(null);
+    const [portraitDialogEntryId, setPortraitDialogEntryId] = useState<string | null>(
+        null
+    );
     const playerNameRef = useRef<HTMLInputElement>(null);
     const enemyNameRef = useRef<HTMLInputElement>(null);
     const bulkEnemyNameRef = useRef<HTMLInputElement>(null);
@@ -522,7 +529,12 @@ export const InitiativeSidebar = forwardRef<
                 sameNameTotal > 1 ? `${item.name}_${count}` : item.name;
             return createInitiativeEntry(displayName, item.initiative, false, item.hp, {
                 monsterName: item.monsterName ?? item.name,
-                ...(item.imagePath ? { imagePath: item.imagePath } : {}),
+                ...(item.imagePath
+                    ? {
+                          imagePath: item.imagePath,
+                          imageSource: 'monster' as const,
+                      }
+                    : {}),
             });
         });
 
@@ -558,8 +570,11 @@ export const InitiativeSidebar = forwardRef<
                 innateUsesExpended: {},
                 tokenFootprint: sizeToTokenFootprint(monster.size),
                 ...(monster.image_path
-                    ? { imagePath: monster.image_path }
-                    : { imagePath: undefined }),
+                    ? {
+                          imagePath: monster.image_path,
+                          imageSource: 'monster' as const,
+                      }
+                    : { imagePath: undefined, imageSource: undefined }),
             });
             toast({
                 title: 'Linked',
@@ -595,7 +610,10 @@ export const InitiativeSidebar = forwardRef<
                     innateUsesExpended: {},
                     tokenFootprint: footprint,
                     ...(monster.image_path
-                        ? { imagePath: monster.image_path }
+                        ? {
+                              imagePath: monster.image_path,
+                              imageSource: 'monster' as const,
+                          }
                         : {}),
                 })
             );
@@ -843,16 +861,38 @@ export const InitiativeSidebar = forwardRef<
             });
             return;
         }
-        addEntry(
-            playerName,
-            parseInt(playerInitiative),
-            true,
-            undefined,
-            `Added player ${playerName} (init ${parseInt(playerInitiative)})`
-        );
+        const name = playerName.trim();
+        const initiative = parseInt(playerInitiative);
         setPlayerName('');
         setPlayerInitiative('');
         playerNameRef.current?.focus();
+
+        void (async () => {
+            let extras: Partial<InitiativeEntry> = {};
+            try {
+                const match = await findPortraitForPlayer(name);
+                if (match) {
+                    extras = {
+                        imagePath: match.path,
+                        imageSource: 'map',
+                    };
+                    toast({
+                        title: 'Portrait matched',
+                        description: `${name} → ${match.name}`,
+                    });
+                }
+            } catch {
+                // best-effort
+            }
+            addEntry(
+                name,
+                initiative,
+                true,
+                undefined,
+                `Added player ${name} (init ${initiative})`,
+                extras
+            );
+        })();
     };
 
     const addEnemyEntry = () => {
@@ -1597,17 +1637,161 @@ export const InitiativeSidebar = forwardRef<
                         onPointerDown={(e) => e.stopPropagation()}
                         onContextMenu={(e) => e.preventDefault()}
                     >
-                        <button
-                            type="button"
-                            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent"
-                            onClick={() => openEditDialog(entryContextMenu.entryId)}
-                        >
-                            <Pencil className="h-3.5 w-3.5" />
-                            Edit
-                        </button>
+                        {(() => {
+                            const menuEntry = entries.find(
+                                (e) => e.id === entryContextMenu.entryId
+                            );
+                            if (!menuEntry) return null;
+                            return (
+                                <>
+                                    <button
+                                        type="button"
+                                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent"
+                                        onClick={() => {
+                                            openEditDialog(entryContextMenu.entryId);
+                                            setEntryContextMenu(null);
+                                        }}
+                                    >
+                                        <Pencil className="h-3.5 w-3.5" />
+                                        Edit
+                                    </button>
+                                    {!menuEntry.isPlayer && (
+                                        <button
+                                            type="button"
+                                            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent"
+                                            onClick={() => {
+                                                setArtDialogEntryId(menuEntry.id);
+                                                setEntryContextMenu(null);
+                                            }}
+                                        >
+                                            <ImageIcon className="h-3.5 w-3.5" />
+                                            Fetch monster art…
+                                        </button>
+                                    )}
+                                    {menuEntry.isPlayer && (
+                                        <>
+                                            <button
+                                                type="button"
+                                                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent"
+                                                onClick={() => {
+                                                    setPortraitDialogEntryId(menuEntry.id);
+                                                    setEntryContextMenu(null);
+                                                }}
+                                            >
+                                                <UserRound className="h-3.5 w-3.5" />
+                                                Set portrait…
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent"
+                                                onClick={() => {
+                                                    const entryId = menuEntry.id;
+                                                    const name = menuEntry.name;
+                                                    setEntryContextMenu(null);
+                                                    void (async () => {
+                                                        try {
+                                                            const match =
+                                                                await findPortraitForPlayer(
+                                                                    name
+                                                                );
+                                                            if (!match) {
+                                                                toast({
+                                                                    title: 'No match',
+                                                                    description: `No portrait filename matches “${name}”.`,
+                                                                    variant: 'destructive',
+                                                                });
+                                                                return;
+                                                            }
+                                                            patchEntry(entryId, {
+                                                                imagePath: match.path,
+                                                                imageSource: 'map',
+                                                            });
+                                                            toast({
+                                                                title: 'Portrait matched',
+                                                                description: `${name} → ${match.name}`,
+                                                            });
+                                                        } catch (error) {
+                                                            toast({
+                                                                title: 'Match failed',
+                                                                description:
+                                                                    error instanceof Error
+                                                                        ? error.message
+                                                                        : 'Could not match portrait',
+                                                                variant: 'destructive',
+                                                            });
+                                                        }
+                                                    })();
+                                                }}
+                                            >
+                                                <ImageIcon className="h-3.5 w-3.5" />
+                                                Auto-match portrait
+                                            </button>
+                                        </>
+                                    )}
+                                    {menuEntry.imagePath && (
+                                        <button
+                                            type="button"
+                                            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent"
+                                            onClick={() => {
+                                                patchEntry(menuEntry.id, {
+                                                    imagePath: undefined,
+                                                    imageSource: undefined,
+                                                });
+                                                setEntryContextMenu(null);
+                                                toast({ title: 'Art cleared' });
+                                            }}
+                                        >
+                                            <X className="h-3.5 w-3.5" />
+                                            Clear art
+                                        </button>
+                                    )}
+                                </>
+                            );
+                        })()}
                     </div>,
                     document.body
                 )}
+
+            {isAdmin && (
+                <CombatantArtDialog
+                    open={artDialogEntryId !== null}
+                    onOpenChange={(open) => {
+                        if (!open) setArtDialogEntryId(null);
+                    }}
+                    initialName={
+                        entries.find((e) => e.id === artDialogEntryId)?.name || ''
+                    }
+                    monsterName={
+                        entries.find((e) => e.id === artDialogEntryId)?.monsterName
+                    }
+                    onApplied={(imagePath) => {
+                        if (!artDialogEntryId) return;
+                        patchEntry(artDialogEntryId, {
+                            imagePath,
+                            imageSource: 'monster',
+                        });
+                    }}
+                />
+            )}
+
+            {isAdmin && (
+                <PlayerPortraitDialog
+                    open={portraitDialogEntryId !== null}
+                    onOpenChange={(open) => {
+                        if (!open) setPortraitDialogEntryId(null);
+                    }}
+                    playerName={
+                        entries.find((e) => e.id === portraitDialogEntryId)?.name || ''
+                    }
+                    onApplied={(imagePath) => {
+                        if (!portraitDialogEntryId) return;
+                        patchEntry(portraitDialogEntryId, {
+                            imagePath,
+                            imageSource: 'map',
+                        });
+                    }}
+                />
+            )}
 
             {isAdmin && (
                 <Dialog

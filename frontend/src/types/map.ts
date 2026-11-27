@@ -49,8 +49,14 @@ export interface InitiativeEntry {
     spellSlotMaximum?: number[];
     /** Per-day / limited innate spell uses expended, keyed by spell name. */
     innateUsesExpended?: Record<string, number>;
-    /** Local monster art path under storage/monsters/images/ (copied from library). */
+    /**
+     * Art file path: under storage/monsters/images/ when imageSource is 'monster'
+     * (default), or relative under storage/maps/ when imageSource is 'map'
+     * (e.g. CoS/portraits/Thoradin.png).
+     */
     imagePath?: string;
+    /** Where imagePath lives. Default 'monster' for existing entries. */
+    imageSource?: 'monster' | 'map';
 }
 
 export interface TableHandout {

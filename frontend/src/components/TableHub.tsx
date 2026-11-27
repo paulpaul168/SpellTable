@@ -27,6 +27,19 @@ function sceneImageUrl(path: string): string {
     return `${getApiUrl()}/scenes/image/${encodeURI(path)}`;
 }
 
+function mapFileUrl(path: string): string {
+    return `${getApiUrl()}/maps/file/${encodeURI(path)}`;
+}
+
+/** Resolve combatant art for the table hub (public URLs). */
+export function combatantArtUrl(entry: InitiativeEntry): string | null {
+    if (!entry.imagePath) return null;
+    if (entry.imageSource === 'map') {
+        return mapFileUrl(entry.imagePath);
+    }
+    return monsterImageUrl(entry.imagePath);
+}
+
 function SpellSlotPips({ entry }: { entry: InitiativeEntry }) {
     const maxima = entry.spellSlotMaximum;
     if (!maxima?.some((n) => n > 0)) return null;
@@ -143,7 +156,7 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
             return {
                 kind: 'focus' as const,
                 title: focusedEntry.name,
-                url: monsterImageUrl(focusedEntry.imagePath),
+                url: combatantArtUrl(focusedEntry),
                 entry: focusedEntry,
                 publicUrl: true,
             };
@@ -161,7 +174,7 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
             return {
                 kind: 'auto' as const,
                 title: currentEntry.name,
-                url: monsterImageUrl(currentEntry.imagePath),
+                url: combatantArtUrl(currentEntry),
                 entry: currentEntry,
                 publicUrl: true,
             };

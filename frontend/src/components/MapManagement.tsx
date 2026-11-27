@@ -663,16 +663,26 @@ export const MapManagement: React.FC<MapManagementProps> = ({
     const handleCreateFolder = async () => {
         if (!newFolderName.trim()) return;
         try {
+            const folderName = newFolderName.trim();
             const response = await fetch(`${getApiUrl()}/maps/folder`, {
                 method: 'POST',
                 headers: authHeaders(),
                 body: JSON.stringify({
-                    name: newFolderName.trim(),
-                    parent: parentFolder,
+                    folder_name: folderName,
+                    parent_folder: parentFolder,
                 }),
             });
-            if (!response.ok) throw new Error('Failed to create folder');
-            toast({ title: 'Success', description: 'Folder created successfully' });
+            if (!response.ok) {
+                const err = await response.json().catch(() => ({}));
+                throw new Error(err.detail || 'Failed to create folder');
+            }
+            const isPortraits = folderName.toLowerCase() === 'portraits';
+            toast({
+                title: 'Success',
+                description: isPortraits
+                    ? 'portraits/ created — use initiative Set portrait to add images (hidden from map library)'
+                    : 'Folder created successfully',
+            });
             setIsCreateFolderOpen(false);
             setNewFolderName('');
             setParentFolder(null);
@@ -681,7 +691,10 @@ export const MapManagement: React.FC<MapManagementProps> = ({
             console.error('Error creating folder:', error);
             toast({
                 title: 'Error',
-                description: 'Failed to create folder. Please try again.',
+                description:
+                    error instanceof Error
+                        ? error.message
+                        : 'Failed to create folder. Please try again.',
                 variant: 'destructive',
             });
         }

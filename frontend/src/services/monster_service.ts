@@ -179,6 +179,48 @@ class MonsterService {
             throw new Error(error.detail || 'Failed to delete monster image');
         }
     }
+
+    async previewMonsterArt(
+        name: string
+    ): Promise<{ previewPath: string; name: string }> {
+        const response = await fetch(`${API_BASE_URL}/monsters/art/preview`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...authService.getAuthHeader(),
+            },
+            body: JSON.stringify({ name }),
+        });
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({}));
+            throw new Error(error.detail || 'Failed to preview monster art');
+        }
+        return response.json();
+    }
+
+    async applyMonsterArt(
+        name: string,
+        previewPath?: string | null,
+        saveToLibrary: boolean = true
+    ): Promise<{ image_path: string }> {
+        const response = await fetch(`${API_BASE_URL}/monsters/art/apply`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...authService.getAuthHeader(),
+            },
+            body: JSON.stringify({
+                name,
+                previewPath: previewPath || undefined,
+                saveToLibrary,
+            }),
+        });
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({}));
+            throw new Error(error.detail || 'Failed to apply monster art');
+        }
+        return response.json();
+    }
 }
 
 // Export a singleton instance
