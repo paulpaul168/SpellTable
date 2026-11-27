@@ -34,6 +34,7 @@ import {
     Cloud,
     ScreenShare,
     ScreenShareOff,
+    Sparkles,
 } from 'lucide-react';
 import {
     Dialog,
@@ -84,6 +85,24 @@ import { TokenMovementTrail } from './TokenMovementTrail';
 import type { MeasurePoint } from '@/utils/measureDistance';
 import { computeTurnMovementTrail } from '@/utils/turnMovementTrail';
 import { FogOfWarPalette } from './FogOfWarPalette';
+import { MapAiDraftBar, type ActiveMapDraft } from './MapAiDraftBar';
+import { MapInpaintTool } from './MapInpaintTool';
+import {
+    draftPreviewUrl,
+    fetchComfyStatus,
+    fetchMapAiLayers,
+    patchMapAiLayer,
+    type AiAcceptLayerResult,
+} from '@/services/mapAi';
+import {
+    collectSubtreeKeys,
+    mapsByKeyMap,
+    resolveWorldTransform,
+} from '@/utils/mapParenting';
+import {
+    insertLayersNearParents,
+    missingAiLayersForMaps,
+} from '@/utils/aiLayerAttach';
 import { DisplayCalculator } from './DisplayCalculator';
 import { BackupDialog } from './BackupDialog';
 import { GameboardMenu } from './GameboardMenu';
@@ -196,6 +215,11 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
     const [isCleanLayout, setIsCleanLayout] = useState(false);
     const [isAoEPaletteOpen, setIsAoEPaletteOpen] = useState(false);
     const [isFogOfWarPaletteOpen, setIsFogOfWarPaletteOpen] = useState(false);
+    const [isAiInpaintOpen, setIsAiInpaintOpen] = useState(false);
+    const [comfyEnabled, setComfyEnabled] = useState(false);
+    const [mapAiDraft, setMapAiDraft] = useState<ActiveMapDraft | null>(null);
+    const [showAiDraft, setShowAiDraft] = useState(true);
+    const [mapArtRevision, setMapArtRevision] = useState(0);
     const [isDisplayCalculatorOpen, setIsDisplayCalculatorOpen] = useState(false);
     const [isGridSettingsOpen, setIsGridSettingsOpen] = useState(false);
     const [isBackupDialogOpen, setIsBackupDialogOpen] = useState(false);
@@ -266,6 +290,44 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
             withMigratedAoEMarkers(nextScene, playAreaRef.current),
         []
     );
+
+    useEffect(() => {
+        if (!isAdmin) return;
+        void fetchComfyStatus()
+            .then((s) => setComfyEnabled(s.enabled && s.reachable))
+            .catch(() => setComfyEnabled(false));
+    }, [isAdmin]);
+
+    // Re-attach AI layers from manifests if the scene lost them (HMR / save race).
+    useEffect(() => {
+        if (!isAdmin || isViewerMode) return;
+        let cancelled = false;
+        const maps = scene.maps ?? [];
+        if (maps.length === 0) return;
+        void (async () => {
+            const missing = await missingAiLayersForMaps(maps);
+            if (cancelled || missing.length === 0) return;
+            setScene((prev) => {
+                const stillMissing = missing.filter(
+                    (layer) => !prev.maps.some((m) => mapKeyOf(m) === mapKeyOf(layer))
+                );
+                if (stillMissing.length === 0) return prev;
+                const nextMaps = insertLayersNearParents(prev.maps, stillMissing);
+                const next = { ...prev, maps: nextMaps };
+                websocketService.sendSceneUpdate(next);
+                return next;
+            });
+        })();
+        return () => {
+            cancelled = true;
+        };
+        // Re-run when map identity set changes (not on every pose tweak).
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [
+        isAdmin,
+        isViewerMode,
+        (scene.maps ?? []).map((m) => mapKeyOf(m)).join('|'),
+    ]);
 
     useEffect(() => {
         websocketService.connect();
@@ -357,6 +419,21 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                 }),
                 options,
             );
+            // Persist relative pose for AI layers (debounced via live vs commit).
+            if (updatedMap.parentMapKey && !options?.live) {
+                void patchMapAiLayer({
+                    name: updatedMap.name,
+                    folder: updatedMap.folder ?? null,
+                    relative: {
+                        x: updatedMap.data.position.x,
+                        y: updatedMap.data.position.y,
+                        scale: updatedMap.data.scale ?? 1,
+                        rotation: updatedMap.data.rotation ?? 0,
+                    },
+                }).catch((err) => {
+                    console.warn('Failed to persist AI layer pose', err);
+                });
+            }
         },
         [applyScenePatch],
     );
@@ -427,11 +504,51 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                         notFound.push(mapKeyOf(entry));
                         continue;
                     }
-                    mapsToAppend.push(
-                        createMapDataForScene(mapInfo.name, {
-                            folder: mapInfo.folder ?? null,
-                        })
-                    );
+                    const base = createMapDataForScene(mapInfo.name, {
+                        folder: mapInfo.folder ?? null,
+                    });
+                    mapsToAppend.push(base);
+
+                    // Auto-attach persisted AI overlay layers for this map.
+                    try {
+                        const layersResp = await fetchMapAiLayers(
+                            mapInfo.folder ?? null,
+                            mapInfo.name
+                        );
+                        const folder = mapInfo.folder ?? null;
+                        const existingKeys = new Set([
+                            ...scene.maps.map((m) => mapKeyOf(m)),
+                            ...mapsToAppend.map((m) => mapKeyOf(m)),
+                        ]);
+                        for (const layer of layersResp.layers || []) {
+                            const layerKey = folder
+                                ? `${folder}/${layer.name}`
+                                : layer.name;
+                            if (existingKeys.has(layerKey)) continue;
+                            const parentKey = folder
+                                ? `${folder}/${layer.parentName}`
+                                : layer.parentName;
+                            mapsToAppend.push({
+                                name: layer.name,
+                                folder: folder ?? undefined,
+                                parentMapKey: parentKey,
+                                data: {
+                                    position: {
+                                        x: layer.relative?.x ?? 0,
+                                        y: layer.relative?.y ?? 0,
+                                    },
+                                    useGridCoordinates: false,
+                                    useGridScaling: false,
+                                    scale: layer.relative?.scale ?? 1,
+                                    rotation: layer.relative?.rotation ?? 0,
+                                    isHidden: false,
+                                },
+                            });
+                            existingKeys.add(layerKey);
+                        }
+                    } catch (err) {
+                        console.warn('Failed to load AI layers for map', mapInfo.name, err);
+                    }
                 }
 
                 if (notFound.length > 0) {
@@ -457,12 +574,13 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
             websocketService.sendSceneUpdate(updatedScene);
 
             if (mapsToAppend.length > 0) {
+                const baseCount = mapsToAppend.filter((m) => !m.parentMapKey).length;
                 toast({
                     title: 'Maps Added',
                     description:
-                        mapsToAppend.length === 1
-                            ? `Map "${mapsToAppend[0].name}" added to scene`
-                            : `${mapsToAppend.length} maps added to scene`,
+                        baseCount === 1
+                            ? `Map "${mapsToAppend.find((m) => !m.parentMapKey)?.name}" added to scene`
+                            : `${baseCount} maps added to scene`,
                     duration: 3000,
                 });
             }
@@ -879,10 +997,15 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
     };
 
     const handleDeleteMap = (mapId: string) => {
+        // Scene detach only — library files + .ai_layers.json stay so re-add restores layers.
+        const removeKeys = collectSubtreeKeys(mapId, scene.maps);
         const updatedScene = {
             ...scene,
-            maps: scene.maps.filter((m) => mapKeyOf(m) !== mapId),
-            activeMapId: scene.activeMapId === mapId ? null : scene.activeMapId,
+            maps: scene.maps.filter((m) => !removeKeys.has(mapKeyOf(m))),
+            activeMapId:
+                scene.activeMapId && removeKeys.has(scene.activeMapId)
+                    ? null
+                    : scene.activeMapId,
         };
         setScene(updatedScene);
         websocketService.sendSceneUpdate(updatedScene);
@@ -1606,7 +1729,9 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                 )}
                 {/* Maps Container - Allow individual map z-indices based on their order */}
                 <div className={cn('absolute inset-0', isToolCaptureMode && 'pointer-events-none')}>
-                    {scene.maps && scene.maps
+                    {scene.maps && (() => {
+                        const byKey = mapsByKeyMap(scene.maps);
+                        return scene.maps
                         .filter(map => !hideInvisibleMaps || !map.data.isHidden)
                         .map((map, index) => {
                             // Calculate z-index: active map gets highest, others get normal stacking
@@ -1616,10 +1741,27 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                                 map.name === scene.activeMapId;
                             const baseZIndex = (scene.maps?.length || 0) - index;
                             const zIndex = isActive ? (scene.maps?.length || 0) + 1 : baseZIndex;
+                            const draftForMap =
+                                mapAiDraft && mapAiDraft.mapKey === mapId
+                                    ? mapAiDraft
+                                    : null;
+                            const parent =
+                                map.parentMapKey
+                                    ? byKey.get(map.parentMapKey)
+                                    : undefined;
+                            const parentWorld =
+                                parent
+                                    ? resolveWorldTransform(
+                                          parent,
+                                          byKey,
+                                          scene.gridSettings,
+                                          displayScale
+                                      )
+                                    : null;
 
                             return (
                                 <Map
-                                    key={mapId}
+                                    key={`${mapId}:${mapArtRevision}`}
                                     map={map}
                                     isActive={isActive}
                                     onUpdate={handleMapUpdate}
@@ -1628,9 +1770,17 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                                     scale={displayScale}
                                     gridSettings={scene.gridSettings}
                                     onOpenAoEPalette={handleOpenAoEPalette}
+                                    aiDraftUrl={
+                                        draftForMap
+                                            ? draftPreviewUrl(draftForMap.draftId)
+                                            : null
+                                    }
+                                    showAiDraft={Boolean(draftForMap && showAiDraft)}
+                                    parentWorld={parentWorld}
                                 />
                             );
-                        })}
+                        });
+                    })()}
                 </div>
 
                 <NightModeOverlay
@@ -2238,6 +2388,20 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                                 onClick: () =>
                                     setIsFogOfWarPaletteOpen(!isFogOfWarPaletteOpen),
                             },
+                            ...(comfyEnabled
+                                ? [
+                                      {
+                                          id: 'ai-inpaint',
+                                          label: isAiInpaintOpen
+                                              ? 'Hide AI inpaint'
+                                              : 'AI inpaint',
+                                          icon: <Sparkles className="h-4 w-4" />,
+                                          active: isAiInpaintOpen,
+                                          onClick: () =>
+                                              setIsAiInpaintOpen(!isAiInpaintOpen),
+                                      },
+                                  ]
+                                : []),
                             {
                                 id: 'layout',
                                 label: isCleanLayout ? 'Full layout' : 'Clean layout',
@@ -2299,6 +2463,71 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
             />
 
             {/* Fog of War Palette Component */}
+            {!isViewerMode && isAiInpaintOpen && (
+                <MapInpaintTool
+                    isOpen={isAiInpaintOpen}
+                    onClose={() => setIsAiInpaintOpen(false)}
+                    maps={scene.maps ?? []}
+                    activeMapId={scene.activeMapId}
+                    gridSettings={scene.gridSettings}
+                    playAreaRef={playAreaRef}
+                    onDraftReady={(draft) => {
+                        setMapAiDraft({
+                            draftId: draft.draftId,
+                            mapKey: draft.mapKey,
+                            previewUrl: draft.previewUrl,
+                            prompt: draft.prompt,
+                        });
+                        setShowAiDraft(true);
+                    }}
+                />
+            )}
+
+            {!isViewerMode && mapAiDraft && (
+                <MapAiDraftBar
+                    draft={mapAiDraft}
+                    showDraft={showAiDraft}
+                    onToggleShowDraft={() => setShowAiDraft((v) => !v)}
+                    onCleared={() => setMapAiDraft(null)}
+                    onAccepted={(layer: AiAcceptLayerResult) => {
+                        setMapAiDraft(null);
+                        const folder = layer.folder || null;
+                        const layerMap: MapData = {
+                            name: layer.name,
+                            folder: folder || undefined,
+                            parentMapKey: layer.parentMapKey,
+                            data: {
+                                position: {
+                                    x: layer.relative?.x ?? 0,
+                                    y: layer.relative?.y ?? 0,
+                                },
+                                useGridCoordinates: false,
+                                useGridScaling: false,
+                                scale: layer.relative?.scale ?? 1,
+                                rotation: layer.relative?.rotation ?? 0,
+                                isHidden: false,
+                            },
+                        };
+                        setScene((prev) => {
+                            if (prev.maps.some((m) => mapKeyOf(m) === mapKeyOf(layerMap))) {
+                                return prev;
+                            }
+                            const nextMaps = insertLayersNearParents(prev.maps, [
+                                layerMap,
+                            ]);
+                            const updatedScene = {
+                                ...prev,
+                                maps: nextMaps,
+                                activeMapId: mapKeyOf(layerMap),
+                            };
+                            websocketService.sendSceneUpdate(updatedScene);
+                            return updatedScene;
+                        });
+                        setMapArtRevision((n) => n + 1);
+                    }}
+                />
+            )}
+
             <FogOfWarPalette
                 isOpen={isFogOfWarPaletteOpen}
                 onClose={() => setIsFogOfWarPaletteOpen(false)}

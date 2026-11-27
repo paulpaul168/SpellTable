@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback, memo, useMemo } from 'react';
+
 import { MapData } from '@/types/map';
 import { EyeOff } from 'lucide-react';
 import { createThrottledLiveSync, type LiveSyncOptions } from '@/utils/liveSync';
 import { MapTileLayer } from '@/components/MapTileLayer';
+import { AuthedImage } from '@/components/AuthedImage';
 
 const MAP_MIN_SCALE = 0.1;
 const MAP_DEFAULT_MAX_SCALE = 5;
@@ -52,6 +54,13 @@ function mapLocalToScreen(
     };
 }
 
+interface ParentWorldTransform {
+    offsetX: number;
+    offsetY: number;
+    scale: number;
+    rotation: number;
+}
+
 interface MapProps {
     map: MapData;
     isActive: boolean;
@@ -70,6 +79,14 @@ interface MapProps {
         mapZoomFine?: boolean;
     };
     onOpenAoEPalette?: () => void;
+    /** Admin-only AI draft preview URL (authenticated). */
+    aiDraftUrl?: string | null;
+    showAiDraft?: boolean;
+    /**
+     * When set, this map is parented: local pose is relative to parent and
+     * display uses parentWorld ∘ relative.
+     */
+    parentWorld?: ParentWorldTransform | null;
 }
 
 export const Map = memo(function Map({
@@ -80,8 +97,12 @@ export const Map = memo(function Map({
     zIndex,
     scale = 1,
     gridSettings,
-    onOpenAoEPalette
+    onOpenAoEPalette,
+    aiDraftUrl = null,
+    showAiDraft = false,
+    parentWorld = null,
 }: MapProps) {
+    const isParented = Boolean(map.parentMapKey && parentWorld);
     const [position, setPosition] = useState(map.data.position);
     const [rotation, setRotation] = useState(map.data.rotation || 0);
     const [mapScale, setMapScale] = useState(map.data.scale);
@@ -217,22 +238,55 @@ export const Map = memo(function Map({
         return mapScale;
     }, [mapScale, gridScaleFactor, map.data.useGridScaling]);
 
+    const composedDisplay = useMemo(() => {
+        if (!isParented || !parentWorld) {
+            return {
+                offsetX: currentDisplayPos.x,
+                offsetY: currentDisplayPos.y,
+                scale: getEffectiveScale() * (scale || 1),
+                rotation,
+            };
+        }
+        const screen = mapLocalToScreen(
+            position.x,
+            position.y,
+            parentWorld.offsetX,
+            parentWorld.offsetY,
+            parentWorld.scale,
+            parentWorld.rotation
+        );
+        return {
+            offsetX: screen.x,
+            offsetY: screen.y,
+            scale: parentWorld.scale * (mapScale || 1),
+            rotation: parentWorld.rotation + (rotation || 0),
+        };
+    }, [
+        isParented,
+        parentWorld,
+        currentDisplayPos,
+        getEffectiveScale,
+        scale,
+        rotation,
+        position,
+        mapScale,
+    ]);
+
     // Make sure image is consistently positioned in both admin and viewer modes
     // Use the same positioning logic regardless of mode
     const getImageStyle = useCallback(() => {
-        const effectiveScale = getEffectiveScale() * (scale || 1);
         return {
             position: 'absolute',
-            left: `${currentDisplayPos.x}px`,
-            top: `${currentDisplayPos.y}px`,
-            transform: `rotate(${rotation}deg) scale(${effectiveScale})`,
+            left: `${composedDisplay.offsetX}px`,
+            top: `${composedDisplay.offsetY}px`,
+            transform: `rotate(${composedDisplay.rotation}deg) scale(${composedDisplay.scale})`,
             transformOrigin: 'top left', // Use top left as transform origin consistently
             zIndex,
             opacity: map.data.isHidden ? (isViewerMode ? 0 : 0.4) : 1,
             pointerEvents: map.data.isHidden ? (isViewerMode ? 'none' : 'auto') : 'auto',
             willChange: isMapDragging ? 'transform' : undefined,
         } as React.CSSProperties;
-    }, [currentDisplayPos, rotation, getEffectiveScale, scale, zIndex, map.data.isHidden, isViewerMode, isMapDragging]);
+    }, [composedDisplay, zIndex, map.data.isHidden, isViewerMode, isMapDragging]);
 
     // Create a throttled update function to reduce number of updates
     const throttledUpdate = useCallback((updateData: Partial<MapData['data']>) => {
@@ -276,9 +330,34 @@ export const Map = memo(function Map({
 
         e.preventDefault();
 
-        // Get current mouse position
         const mouseX = e.clientX;
         const mouseY = e.clientY;
+
+        if (isParented && parentWorld) {
+            const screenPos = {
+                x: mouseX - mouseDragOffsetRef.current.x,
+                y: mouseY - mouseDragOffsetRef.current.y,
+            };
+            const local = screenToMapLocal(
+                screenPos.x,
+                screenPos.y,
+                parentWorld.offsetX,
+                parentWorld.offsetY,
+                parentWorld.scale,
+                parentWorld.rotation
+            );
+            setPosition(local);
+            positionRef.current = local;
+            liveSync.throttledLive({
+                ...map,
+                data: {
+                    ...map.data,
+                    position: local,
+                    useGridCoordinates: false,
+                },
+            });
+            return;
+        }
 
         // Apply the offset to keep the map at the same relative position under the cursor
         const gridPos = pixelToGridCoords({
@@ -303,7 +382,7 @@ export const Map = memo(function Map({
                 useGridCoordinates: true,
             },
         });
-    }, [map, pixelToGridCoords, gridCoordsToPixel, liveSync]);
+    }, [map, pixelToGridCoords, gridCoordsToPixel, liveSync, isParented, parentWorld]);
 
     // When mouse is released
     const handleMouseUp = useCallback(() => {
@@ -313,7 +392,7 @@ export const Map = memo(function Map({
                 data: {
                     ...map.data,
                     position: positionRef.current,
-                    useGridCoordinates: true,
+                    useGridCoordinates: isParented ? false : true,
                 },
             });
 
@@ -321,7 +400,7 @@ export const Map = memo(function Map({
             setIsMapDragging(false);
             document.body.style.cursor = 'default';
         }
-    }, [map, liveSync]);
+    }, [map, liveSync, isParented]);
 
     // Handle escape key to cancel dragging
     const handleKeyDown = useCallback((e: KeyboardEvent) => {
@@ -357,8 +436,8 @@ export const Map = memo(function Map({
 
         // Calculate the offset between mouse and current display position
         mouseDragOffsetRef.current = {
-            x: e.clientX - currentDisplayPos.x,
-            y: e.clientY - currentDisplayPos.y
+            x: e.clientX - composedDisplay.offsetX,
+            y: e.clientY - composedDisplay.offsetY
         };
 
         isDraggingRef.current = true;
@@ -378,6 +457,35 @@ export const Map = memo(function Map({
         e.preventDefault();
 
         const fine = gridSettings?.mapZoomFine === true;
+
+        if (isParented && parentWorld) {
+            let newRotation = rotation;
+            let newMapScale = mapScale;
+            const update: Partial<MapData['data']> = {};
+            if (e.shiftKey) {
+                const step = fine ? MAP_ROTATE_STEP_FINE : MAP_ROTATE_STEP;
+                const delta = e.deltaY > 0 ? -step : step;
+                newRotation = ((rotation + delta) % 360 + 360) % 360;
+                update.rotation = newRotation;
+            } else {
+                const step = fine ? MAP_ZOOM_STEP_FINE : MAP_ZOOM_STEP;
+                const delta = e.deltaY > 0 ? -step : step;
+                const maxScale = Math.min(
+                    50,
+                    Math.max(1, gridSettings?.mapMaxScale ?? MAP_DEFAULT_MAX_SCALE),
+                );
+                newMapScale = Math.min(maxScale, Math.max(MAP_MIN_SCALE, mapScale + delta));
+                update.scale = newMapScale;
+            }
+            setRotation(newRotation);
+            setMapScale(newMapScale);
+            throttledUpdate({
+                ...update,
+                useGridCoordinates: false,
+            });
+            return;
+        }
+
         const displayScale = scale || 1;
         const oldEffective = getEffectiveScale() * displayScale;
         const oldOffset = currentDisplayPos;
@@ -444,7 +552,7 @@ export const Map = memo(function Map({
     };
 
     // For rendering, use the calculated display position
-    const effectiveScale = getEffectiveScale() * (scale || 1);
+    const effectiveScale = composedDisplay.scale;
 
     // Handle double click to open AoE palette
     const handleDoubleClick = (e: React.MouseEvent) => {
@@ -477,6 +585,14 @@ export const Map = memo(function Map({
                     rotationDeg={rotation}
                     alt={map.name}
                 />
+
+                {showAiDraft && aiDraftUrl && (
+                    <AuthedImage
+                        src={aiDraftUrl}
+                        alt="AI draft preview"
+                        className="absolute inset-0 h-full w-full object-fill pointer-events-none ring-2 ring-amber-400/80"
+                    />
+                )}
 
                 {/* Show a visual indicator for hidden maps */}
                 {map.data.isHidden && (

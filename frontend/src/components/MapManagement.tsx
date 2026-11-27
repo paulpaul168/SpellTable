@@ -22,11 +22,14 @@ import {
     Trash2,
     Search,
     GripVertical,
+    Sparkles,
 } from 'lucide-react';
 import { Checkbox } from './ui/checkbox';
 import { MapUploadDialog } from './MapUploadDialog';
+import { MapGenerateDialog } from './MapGenerateDialog';
 import { MapOverviewThumb } from './MapOverviewThumb';
 import { authService } from '@/services/auth';
+import { fetchComfyStatus } from '@/services/mapAi';
 import {
     DndContext,
     closestCenter,
@@ -113,6 +116,8 @@ interface SortableMapCardProps {
     onToggleSelect: (key: string) => void;
     onRename: (map: MapData, newName: string) => void;
     onDelete: (map: MapData) => void;
+    onEditWithAi?: (map: MapData) => void;
+    thumbCacheBust?: number;
     dragOverlay?: boolean;
 }
 
@@ -240,6 +245,8 @@ const SortableMapCard: React.FC<SortableMapCardProps> = ({
     onToggleSelect,
     onRename,
     onDelete,
+    onEditWithAi,
+    thumbCacheBust,
     dragOverlay,
 }) => {
     const key = mapKeyOf(map);
@@ -291,7 +298,12 @@ const SortableMapCard: React.FC<SortableMapCardProps> = ({
             )}
         >
             <div className="relative aspect-[4/3] cursor-pointer" onClick={() => onToggleSelect(key)}>
-                <MapOverviewThumb name={map.name} folder={map.folder} className="absolute inset-0" />
+                <MapOverviewThumb
+                    name={map.name}
+                    folder={map.folder}
+                    cacheBust={thumbCacheBust}
+                    className="absolute inset-0"
+                />
                 {!dragOverlay && (
                     <>
                         <div
@@ -346,6 +358,20 @@ const SortableMapCard: React.FC<SortableMapCardProps> = ({
                 </div>
                 {!isRenaming && !dragOverlay && (
                     <div className="flex gap-0.5 opacity-0 group-hover:opacity-100 shrink-0">
+                        {onEditWithAi && (
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 w-6 p-0"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    onEditWithAi(map);
+                                }}
+                                title="Edit with AI"
+                            >
+                                <Sparkles className="h-3 w-3" />
+                            </Button>
+                        )}
                         <Button
                             variant="ghost"
                             size="sm"
@@ -414,6 +440,13 @@ export const MapManagement: React.FC<MapManagementProps> = ({
     const [activeMap, setActiveMap] = useState<MapData | null>(null);
     const [isUploadOpen, setIsUploadOpen] = useState(false);
     const [uploadFolder, setUploadFolder] = useState<string | null>(null);
+    const [isGenerateOpen, setIsGenerateOpen] = useState(false);
+    const [generateSourceMap, setGenerateSourceMap] = useState<{
+        name: string;
+        folder?: string | null;
+    } | null>(null);
+    const [thumbCacheBust, setThumbCacheBust] = useState<Record<string, number>>({});
+    const [comfyEnabled, setComfyEnabled] = useState(false);
     const [mapsByFolder, setMapsByFolder] = useState<Record<string, MapData[]>>({});
     const [allAvailableMaps, setAllAvailableMaps] = useState<MapData[]>([]);
     const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -543,6 +576,9 @@ export const MapManagement: React.FC<MapManagementProps> = ({
             setSearchQuery('');
             void loadAllMaps();
             void loadMapFolders();
+            void fetchComfyStatus()
+                .then((s) => setComfyEnabled(s.enabled && s.reachable))
+                .catch(() => setComfyEnabled(false));
         } else {
             setSelectedMapKeys(new Set());
         }
@@ -731,6 +767,22 @@ export const MapManagement: React.FC<MapManagementProps> = ({
             });
             refreshData();
         }
+    };
+
+    const handleGenerateComplete = (result: { filename: string; folder?: string }) => {
+        const key = mapKey(result.folder, result.filename);
+        const bump = () =>
+            setThumbCacheBust((prev) => ({ ...prev, [key]: Date.now() }));
+        bump();
+        // Overview.webp is rebuilt async after overwrite; refresh thumb again shortly.
+        window.setTimeout(bump, 2500);
+        window.setTimeout(bump, 8000);
+        refreshData();
+    };
+
+    const openGenerateDialog = (source?: { name: string; folder?: string | null } | null) => {
+        setGenerateSourceMap(source ?? null);
+        setIsGenerateOpen(true);
     };
 
     const handleRenameMap = async (map: MapData, newName: string) => {
@@ -1053,6 +1105,17 @@ export const MapManagement: React.FC<MapManagementProps> = ({
                                 <Upload className="h-4 w-4" />
                                 Upload Maps
                             </Button>
+                            {comfyEnabled && (
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => openGenerateDialog(null)}
+                                    className="gap-2"
+                                >
+                                    <Sparkles className="h-4 w-4" />
+                                    Generate map
+                                </Button>
+                            )}
                         </div>
                         <Button
                             size="sm"
@@ -1172,6 +1235,16 @@ export const MapManagement: React.FC<MapManagementProps> = ({
                                                     onToggleSelect={toggleMapSelection}
                                                     onRename={handleRenameMap}
                                                     onDelete={confirmDeleteMap}
+                                                    onEditWithAi={
+                                                        comfyEnabled
+                                                            ? (m) =>
+                                                                  openGenerateDialog({
+                                                                      name: m.name,
+                                                                      folder: m.folder,
+                                                                  })
+                                                            : undefined
+                                                    }
+                                                    thumbCacheBust={thumbCacheBust[mapKeyOf(map)]}
                                                 />
                                             ))}
                                         </div>
@@ -1231,6 +1304,17 @@ export const MapManagement: React.FC<MapManagementProps> = ({
                 onComplete={handleUploadComplete}
             />
 
+            <MapGenerateDialog
+                isOpen={isGenerateOpen}
+                onClose={() => {
+                    setIsGenerateOpen(false);
+                    setGenerateSourceMap(null);
+                }}
+                targetFolder={selectedFolder}
+                sourceMap={generateSourceMap}
+                onComplete={handleGenerateComplete}
+            />
+
             <Dialog open={isRenameFolderOpen} onOpenChange={setIsRenameFolderOpen}>
                 <DialogContent>
                     <DialogHeader>
@@ -1260,7 +1344,7 @@ export const MapManagement: React.FC<MapManagementProps> = ({
                         <DialogDescription>
                             {itemToDelete?.type === 'folder'
                                 ? `Are you sure you want to delete the folder "${itemToDelete.name}" and all its contents?`
-                                : `Are you sure you want to delete the map "${itemToDelete?.name}"?`}
+                                : `Are you sure you want to delete the map "${itemToDelete?.name}"? Any AI overlay layers stored with it will also be permanently deleted.`}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>

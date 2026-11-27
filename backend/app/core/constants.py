@@ -85,17 +85,21 @@ STORAGE_ROOT = resolve_storage_root()
 DATA_DIR = STORAGE_ROOT / "data"
 MAPS_DIR = str(STORAGE_ROOT / "maps")
 MAP_TILES_DIR = str(STORAGE_ROOT / "map_tiles")
+MAP_DRAFTS_DIR = str(STORAGE_ROOT / "map_drafts")
 SCENES_DIR = str(STORAGE_ROOT / "scenes")
 CAMPAIGN_IMAGES_DIR = str(STORAGE_ROOT / "campaign_images")
 MONSTERS_DIR = str(STORAGE_ROOT / "monsters")
 SOUNDS_DIR = STORAGE_ROOT / "sounds"
 LOGS_DIR = STORAGE_ROOT / "logs"
+# Default ComfyUI workflow/config directory (repo backend/comfy)
+COMFY_DIR = _package_root() / "comfy"
 
 for _path in (
     STORAGE_ROOT,
     DATA_DIR,
     Path(MAPS_DIR),
     Path(MAP_TILES_DIR),
+    Path(MAP_DRAFTS_DIR),
     Path(SCENES_DIR),
     Path(CAMPAIGN_IMAGES_DIR),
     Path(MONSTERS_DIR),

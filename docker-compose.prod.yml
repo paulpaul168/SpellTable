@@ -12,9 +12,11 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - STORAGE_ROOT=/app/storage
+      - COMFYUI_BASE_URL=http://192.168.1.153:8188
     restart: unless-stopped
     volumes:
       - ./storage:/app/storage
+      - ./backend/comfy:/app/comfy:ro
     healthcheck:
       test: [ "CMD", "curl", "-f", "http://localhost:8010/health" ]
       interval: 30s

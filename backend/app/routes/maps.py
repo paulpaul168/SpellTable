@@ -18,14 +18,15 @@ from fastapi import (
     Query,
     UploadFile,
 )
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from loguru import logger
+from pydantic import BaseModel, Field
 
 from ..core.auth import require_admin_role
 from ..core.constants import MAPS_DIR, SCENES_DIR
 from ..models.map import FolderItem, FolderRenameRequest, MapData, MapOrderRequest
 from ..models.user import User
-from ..services import map_tiles
+from ..services import comfyui, map_layers, map_tiles
 
 router = APIRouter()
 
@@ -122,7 +123,13 @@ def get_maps_in_structure() -> list[dict[str, Any]]:
         for file in files:
             if file == ORDER_FILENAME:
                 continue
+            if map_layers.is_manifest_filename(file):
+                continue
             if file.lower().endswith(IMAGE_EXTENSIONS):
+                # AI overlay layers are attached via .ai_layers.json when the
+                # base map is added to a scene — hide them from the library picker.
+                if map_layers.is_ai_layer_filename(file):
+                    continue
                 rel_path = os.path.relpath(root, MAPS_DIR) if root != MAPS_DIR else ""
                 folder = None if rel_path in ("", ".") else rel_path.replace("\\", "/")
                 maps.append({"name": file, "folder": folder})
@@ -190,7 +197,7 @@ def _update_scene_map_folders(
 @router.get("/list")
 async def list_maps(
     _current_user: User = Depends(require_admin_role),
-) -> dict[str, list[dict[str, str]]]:
+) -> dict[str, list[dict[str, Any]]]:
     """List all available maps with their folder structure."""
     maps = get_maps_in_structure()
     return {"maps": maps}
@@ -413,6 +420,508 @@ async def upload_map(
         }
     except OSError as e:
         raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+@router.post("/replace-file")
+async def replace_map_file(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    filename: str = Form(...),
+    folder: str | None = Form(None),
+    _current_user: User = Depends(require_admin_role),
+) -> dict[str, str]:
+    """Overwrite an existing library map with uploaded bytes and retile."""
+    clean_folder = (folder or "").replace("\\", "/").strip("/") or None
+    name = os.path.basename((filename or "").strip())
+    if not name:
+        raise HTTPException(status_code=400, detail="filename is required")
+    if not name.lower().endswith(IMAGE_EXTENSIONS):
+        raise HTTPException(status_code=400, detail="Unsupported image type")
+
+    target_dir = _dir_for_folder(clean_folder)
+    ensure_folder_exists(target_dir)
+    file_path = os.path.join(target_dir, name)
+    if not os.path.isfile(file_path):
+        raise HTTPException(status_code=404, detail="Map file not found")
+
+    try:
+        content = await file.read()
+        if not content:
+            raise HTTPException(status_code=400, detail="Empty file")
+        with open(file_path, "wb") as f:
+            f.write(content)
+    except HTTPException:
+        raise
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+    rel_path = _map_rel_path(clean_folder, name)
+    map_tiles.delete_tiles_for_map(rel_path)
+    _schedule_tile_generation(background_tasks, rel_path, force=True)
+    return {"filename": name, "folder": clean_folder or ""}
+
+
+class GenerateMapRequest(BaseModel):
+    prompt: str = Field(min_length=1)
+    negative: str | None = None
+    width: int = Field(default=1024, ge=512, le=2048)
+    height: int = Field(default=1024, ge=512, le=2048)
+    seed: int | None = None
+    folder: str | None = None
+    filename: str | None = None
+    # When set, run a full-map edit from this library image (img2img).
+    sourceName: str | None = None
+    # Img2img strength for sourceName edits (lower = keep more of the image).
+    denoise: float | None = Field(default=None, ge=0.05, le=1.0)
+
+
+class AiEditRequest(BaseModel):
+    name: str = Field(min_length=1)
+    folder: str | None = None
+    prompt: str = Field(min_length=1)
+    negative: str | None = None
+    seed: int | None = None
+
+
+class AiInpaintPoint(BaseModel):
+    x: float
+    y: float
+
+
+class AiInpaintRequest(BaseModel):
+    name: str = Field(min_length=1)
+    folder: str | None = None
+    prompt: str = Field(min_length=1)
+    negative: str | None = None
+    seed: int | None = None
+    points: list[AiInpaintPoint] = Field(min_length=3)
+
+
+class AiDraftIdRequest(BaseModel):
+    draftId: str = Field(min_length=1)
+
+
+def _require_comfyui() -> None:
+    if not comfyui.is_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="ComfyUI is not configured (set COMFYUI_BASE_URL)",
+        )
+
+
+def _sanitize_generated_filename(prompt: str, explicit: str | None) -> str:
+    if explicit:
+        name = explicit.strip()
+        if not name.lower().endswith((".png", ".webp", ".jpg", ".jpeg")):
+            name = f"{name}.png"
+        return os.path.basename(name)
+    slug = "".join(c if c.isalnum() or c in "-_ " else "" for c in prompt[:40]).strip()
+    slug = slug.replace(" ", "_") or "generated_map"
+    return f"{slug}_{os.urandom(3).hex()}.png"
+
+
+@router.get("/generate/status")
+async def generate_status(
+    _current_user: User = Depends(require_admin_role),
+) -> dict[str, Any]:
+    """Whether ComfyUI integration is enabled and reachable."""
+    return comfyui.status()
+
+
+@router.post("/generate")
+async def generate_map(
+    background_tasks: BackgroundTasks,
+    body: GenerateMapRequest,
+    _current_user: User = Depends(require_admin_role),
+) -> dict[str, str]:
+    """Generate a new map via ComfyUI, or edit an existing library map with a prompt."""
+    _require_comfyui()
+    folder = (body.folder or "").replace("\\", "/").strip("/") or None
+    source_name = (body.sourceName or "").strip() or None
+
+    try:
+        if source_name:
+            from io import BytesIO
+
+            from PIL import Image
+
+            source = comfyui.resolve_map_source(folder, source_name)
+            if not source.is_file():
+                raise HTTPException(status_code=404, detail="Source map not found")
+            with Image.open(source) as img:
+                width, height = img.size
+                buf = BytesIO()
+                img.convert("RGBA").save(buf, format="PNG")
+                base_png = buf.getvalue()
+            mask_png = comfyui.polygon_to_mask_png(
+                width,
+                height,
+                [
+                    {"x": 0, "y": 0},
+                    {"x": width, "y": 0},
+                    {"x": width, "y": height},
+                    {"x": 0, "y": height},
+                ],
+            )
+            refine_prompt = comfyui.build_refine_prompt(body.prompt)
+            denoise = (
+                body.denoise
+                if body.denoise is not None
+                else comfyui.REFINE_DENOISE_DEFAULT
+            )
+            image_bytes = comfyui.inpaint_image(
+                base_png=base_png,
+                mask_png=mask_png,
+                prompt=refine_prompt,
+                negative=body.negative,
+                seed=body.seed,
+                width=width,
+                height=height,
+                denoise=denoise,
+            )
+            # Keep the existing library name unless an explicit filename is passed.
+            filename = _sanitize_generated_filename(
+                body.prompt, body.filename or source_name
+            )
+        else:
+            image_bytes = comfyui.generate_image(
+                prompt=body.prompt,
+                negative=body.negative,
+                width=body.width,
+                height=body.height,
+                seed=body.seed,
+            )
+            filename = _sanitize_generated_filename(body.prompt, body.filename)
+    except HTTPException:
+        raise
+    except comfyui.ComfyCancelled as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except Exception as e:
+        logger.exception("ComfyUI generate failed")
+        raise HTTPException(status_code=502, detail=str(e)) from e
+
+    target_dir = _dir_for_folder(folder)
+    ensure_folder_exists(target_dir)
+    file_path = os.path.join(target_dir, filename)
+    with open(file_path, "wb") as f:
+        f.write(image_bytes)
+
+    order = _read_order(folder)
+    if filename not in order:
+        order.append(filename)
+        _write_order(folder, order)
+
+    rel_path = _map_rel_path(folder, filename)
+    map_tiles.delete_tiles_for_map(rel_path)
+    _schedule_tile_generation(background_tasks, rel_path, force=True)
+    return {"filename": filename, "folder": folder or ""}
+
+
+@router.post("/ai/edit")
+async def ai_edit_map(
+    body: AiEditRequest,
+    _current_user: User = Depends(require_admin_role),
+) -> dict[str, Any]:
+    """Full-map AI edit → admin-only draft (viewers unchanged until accept)."""
+    _require_comfyui()
+    folder = (body.folder or "").replace("\\", "/").strip("/") or None
+    source = comfyui.resolve_map_source(folder, body.name)
+    if not source.is_file():
+        raise HTTPException(status_code=404, detail="Map file not found")
+
+    from io import BytesIO
+
+    from PIL import Image
+
+    try:
+        with Image.open(source) as img:
+            width, height = img.size
+            buf = BytesIO()
+            img.convert("RGBA").save(buf, format="PNG")
+            base_png = buf.getvalue()
+        # Full-white mask = edit entire image
+        mask_png = comfyui.polygon_to_mask_png(
+            width,
+            height,
+            [
+                {"x": 0, "y": 0},
+                {"x": width, "y": 0},
+                {"x": width, "y": height},
+                {"x": 0, "y": height},
+            ],
+        )
+        result = comfyui.inpaint_image(
+            base_png=base_png,
+            mask_png=mask_png,
+            prompt=body.prompt,
+            negative=body.negative,
+            seed=body.seed,
+            width=width,
+            height=height,
+        )
+    except comfyui.ComfyCancelled as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except Exception as e:
+        logger.exception("ComfyUI edit failed")
+        raise HTTPException(status_code=502, detail=str(e)) from e
+
+    map_key = _map_key(folder, body.name)
+    # Full-map edit → full-size opaque overlay (removable layer on accept).
+    overlay_png, _rel = map_layers.build_transparent_overlay(
+        result, mask_png, box=None
+    )
+    meta = comfyui.save_draft(
+        map_key=map_key,
+        image_bytes=result,
+        prompt=body.prompt,
+        negative=body.negative,
+        seed=body.seed,
+        kind="edit",
+        mask_bytes=mask_png,
+        overlay_bytes=overlay_png,
+        box={"left": 0, "top": 0, "right": width, "bottom": height},
+    )
+    return {
+        "draftId": meta["draftId"],
+        "mapKey": map_key,
+        "previewUrl": f"/maps/ai/draft/{meta['draftId']}",
+    }
+
+
+@router.post("/ai/inpaint")
+async def ai_inpaint_map(
+    body: AiInpaintRequest,
+    _current_user: User = Depends(require_admin_role),
+) -> dict[str, Any]:
+    """Polygon inpaint → admin-only draft."""
+    _require_comfyui()
+    folder = (body.folder or "").replace("\\", "/").strip("/") or None
+    source = comfyui.resolve_map_source(folder, body.name)
+    if not source.is_file():
+        raise HTTPException(status_code=404, detail="Map file not found")
+
+    from io import BytesIO
+
+    from PIL import Image
+
+    with Image.open(source) as img:
+        buf = BytesIO()
+        img.convert("RGBA").save(buf, format="PNG")
+        base_png = buf.getvalue()
+    points = [{"x": p.x, "y": p.y} for p in body.points]
+    try:
+        result, mask_png, overlay_png, region_meta = comfyui.inpaint_polygon_on_map(
+            full_png=base_png,
+            points=points,
+            prompt=body.prompt,
+            negative=body.negative,
+            seed=body.seed,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except comfyui.ComfyCancelled as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except Exception as e:
+        logger.exception("ComfyUI inpaint failed")
+        raise HTTPException(status_code=502, detail=str(e)) from e
+
+    map_key = _map_key(folder, body.name)
+    box = region_meta.get("box") if isinstance(region_meta.get("box"), dict) else None
+    meta = comfyui.save_draft(
+        map_key=map_key,
+        image_bytes=result,
+        prompt=body.prompt,
+        negative=body.negative,
+        seed=body.seed,
+        kind="inpaint",
+        mask_bytes=mask_png,
+        overlay_bytes=overlay_png,
+        box=box,
+        region=region_meta,
+    )
+    return {
+        "draftId": meta["draftId"],
+        "mapKey": map_key,
+        "previewUrl": f"/maps/ai/draft/{meta['draftId']}",
+        "region": region_meta,
+    }
+
+
+@router.get("/ai/draft/{draft_id}")
+async def get_ai_draft(
+    draft_id: str,
+    _current_user: User = Depends(require_admin_role),
+) -> Response:
+    """Admin-only draft preview image."""
+    path = comfyui.draft_image_path(draft_id)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Draft not found")
+    return FileResponse(path, media_type="image/webp", filename=path.name)
+
+
+@router.post("/ai/accept")
+async def accept_ai_draft(
+    background_tasks: BackgroundTasks,
+    body: AiDraftIdRequest,
+    _current_user: User = Depends(require_admin_role),
+) -> dict[str, Any]:
+    """Save draft as a parented overlay layer (does not overwrite the base map)."""
+    meta = comfyui.load_draft_meta(body.draftId)
+    if not meta:
+        raise HTTPException(status_code=404, detail="Draft not found")
+
+    map_key = str(meta.get("mapKey") or "")
+    slash = map_key.rfind("/")
+    if slash > 0:
+        folder, parent_name = map_key[:slash], map_key[slash + 1 :]
+    else:
+        folder, parent_name = None, map_key
+
+    parent = comfyui.resolve_map_source(folder, parent_name)
+    if not parent.is_file():
+        raise HTTPException(status_code=404, detail="Parent map file not found")
+
+    overlay_path = comfyui.draft_overlay_path(body.draftId)
+    box = meta.get("box") if isinstance(meta.get("box"), dict) else None
+    mask_path = None
+    ddir = comfyui.draft_dir(map_key)
+    candidate_mask = ddir / f"{body.draftId}.mask.png"
+    if candidate_mask.is_file():
+        mask_path = candidate_mask
+
+    try:
+        if overlay_path is not None:
+            overlay_png = overlay_path.read_bytes()
+            relative = {
+                "x": float(box["left"]) if box and "left" in box else 0.0,
+                "y": float(box["top"]) if box and "top" in box else 0.0,
+                "scale": 1.0,
+                "rotation": 0.0,
+            }
+        else:
+            draft_path = comfyui.draft_image_path(body.draftId)
+            if draft_path is None:
+                raise HTTPException(status_code=404, detail="Draft image missing")
+            mask_bytes = mask_path.read_bytes() if mask_path else None
+            overlay_png, relative = map_layers.build_transparent_overlay(
+                draft_path.read_bytes(),
+                mask_bytes,
+                box=box,
+            )
+    except HTTPException:
+        raise
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+    layer_name = map_layers.new_layer_filename(parent_name)
+    map_layers.write_layer_png(folder, layer_name, overlay_png)
+
+    root_name = map_layers.resolve_root_name(folder, parent_name)
+    # If parent is a base map with no manifest yet, it is the root.
+    if not map_layers.is_ai_layer_filename(parent_name):
+        root_name = parent_name
+    else:
+        listed = map_layers.list_layers_for_map(folder, parent_name)
+        if listed.get("rootName"):
+            root_name = str(listed["rootName"])
+
+    map_layers.upsert_layer(
+        folder,
+        root_name=root_name,
+        layer_name=layer_name,
+        parent_name=parent_name,
+        relative=relative,
+    )
+    map_layers.inject_layer_into_current_scene(
+        folder=folder,
+        layer_name=layer_name,
+        parent_name=parent_name,
+        relative=relative,
+    )
+
+    # Do not put AI layers in the folder picker order list.
+    rel_path = _map_rel_path(folder, layer_name)
+    _schedule_tile_generation(background_tasks, rel_path, force=True)
+    comfyui.delete_draft(body.draftId)
+
+    return {
+        "message": "Draft accepted as layer",
+        "name": layer_name,
+        "folder": folder or "",
+        "parentMapKey": _map_key(folder, parent_name),
+        "rootMapKey": _map_key(folder, root_name),
+        "relative": relative,
+    }
+
+
+@router.post("/ai/discard")
+async def discard_ai_draft(
+    body: AiDraftIdRequest,
+    _current_user: User = Depends(require_admin_role),
+) -> dict[str, str]:
+    """Discard an admin draft without changing the live map."""
+    if not comfyui.delete_draft(body.draftId):
+        raise HTTPException(status_code=404, detail="Draft not found")
+    return {"message": "Draft discarded"}
+
+
+@router.post("/ai/cancel")
+async def cancel_ai_job(
+    _current_user: User = Depends(require_admin_role),
+) -> dict[str, Any]:
+    """Abort the in-flight ComfyUI generate/inpaint job."""
+    _require_comfyui()
+    return comfyui.interrupt()
+
+
+class AiLayerRelative(BaseModel):
+    x: float = 0
+    y: float = 0
+    scale: float = 1
+    rotation: float = 0
+
+
+class AiLayerPatchRequest(BaseModel):
+    name: str = Field(min_length=1)
+    folder: str | None = None
+    relative: AiLayerRelative
+
+
+@router.get("/ai/layers/{path:path}")
+async def get_ai_layers(
+    path: str,
+    _current_user: User = Depends(require_admin_role),
+) -> dict[str, Any]:
+    """Return persisted AI overlay layers for a map (root or any layer in the tree)."""
+    cleaned = path.replace("\\", "/").strip("/")
+    slash = cleaned.rfind("/")
+    if slash > 0:
+        folder, name = cleaned[:slash], cleaned[slash + 1 :]
+    else:
+        folder, name = None, cleaned
+    return map_layers.list_layers_for_map(folder, name)
+
+
+@router.patch("/ai/layers")
+async def patch_ai_layer(
+    body: AiLayerPatchRequest,
+    _current_user: User = Depends(require_admin_role),
+) -> dict[str, Any]:
+    """Update a layer's relative pose in the sidecar manifest."""
+    folder = (body.folder or "").replace("\\", "/").strip("/") or None
+    data = map_layers.patch_layer_relative(
+        folder,
+        body.name,
+        {
+            "x": body.relative.x,
+            "y": body.relative.y,
+            "scale": body.relative.scale,
+            "rotation": body.relative.rotation,
+        },
+    )
+    if data is None:
+        raise HTTPException(status_code=404, detail="AI layer not found in manifest")
+    return {"message": "Layer updated", "rootName": data.get("rootName"), "layers": data.get("layers")}
 
 
 @router.get("/tiles/meta/{path:path}")
@@ -853,22 +1362,39 @@ async def delete_map(
     file_name: str,
     folder: str | None = Query(None),
     _current_user: User = Depends(require_admin_role),
-) -> dict[str, str]:
-    """Delete a map file."""
+) -> dict[str, Any]:
+    """Delete a map file (and cascade AI overlay layers when deleting from the library)."""
     try:
-        map_data = find_map_in_structure(file_name, _normalize_folder_query(folder))
-        folder_path, file_path = get_map_paths(file_name, map_data)
-        map_folder = map_data.get("folder") or None
-        rel_path = _map_rel_path(map_folder, file_name)
+        map_folder = _normalize_folder_query(folder)
+        # AI layers are hidden from list_maps — resolve path directly.
+        if map_layers.is_ai_layer_filename(file_name):
+            folder_path = _dir_for_folder(map_folder)
+            file_path = os.path.join(folder_path, file_name)
+            if not os.path.isfile(file_path):
+                raise HTTPException(status_code=404, detail="Map not found")
+        else:
+            map_data = find_map_in_structure(file_name, map_folder)
+            folder_path, file_path = get_map_paths(file_name, map_data)
+            map_folder = map_data.get("folder") or None
 
-        delete_map_file(file_path)
+        deleted_layers = map_layers.delete_layer_files_and_manifest(
+            map_folder,
+            file_name,
+            delete_tiles=map_tiles.delete_tiles_for_map,
+        )
+
+        if os.path.isfile(file_path):
+            delete_map_file(file_path)
         delete_map_data_file(folder_path, file_name)
-        map_tiles.delete_tiles_for_map(rel_path)
+        map_tiles.delete_tiles_for_map(_map_rel_path(map_folder, file_name))
 
-        order = [n for n in _read_order(map_folder) if n != file_name]
+        order = [n for n in _read_order(map_folder) if n != file_name and n not in deleted_layers]
         _write_order(map_folder, order)
 
-        return {"message": f"Map '{file_name}' deleted successfully"}
+        return {
+            "message": f"Map '{file_name}' deleted successfully",
+            "deletedLayers": deleted_layers,
+        }
     except HTTPException:
         raise
     except OSError as e:

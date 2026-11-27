@@ -14,6 +14,9 @@ if [ ! -d "$FC5_ROOT" ]; then
   echo "Warning: FC5_ROOT not found at $FC5_ROOT (FC5 monster catalog disabled)"
 fi
 
+# ComfyUI on LAN (DGX Spark) for AI map generate / inpaint
+export COMFYUI_BASE_URL="${COMFYUI_BASE_URL:-http://192.168.1.153:8188}"
+
 # Start the backend server
 cd "$ROOT_DIR/backend"
 uv sync --no-dev

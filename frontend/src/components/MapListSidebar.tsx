@@ -24,6 +24,7 @@ import { MapManagement } from './MapManagement';
 import { GlassPanel } from './gameboard/GlassPanel';
 import { MapOverviewThumb } from './MapOverviewThumb';
 import { mapKeyOf, type MapIdentity } from '@/utils/mapUrls';
+import { isAiLayerMap, mapsByKeyMap, parentDepth } from '@/utils/mapParenting';
 
 interface MapListItemProps {
     map: MapData;
@@ -32,6 +33,7 @@ interface MapListItemProps {
     onVisibilityToggle: () => void;
     onDelete: () => void;
     mapsLocked?: boolean;
+    depth?: number;
 }
 
 const MapListItem: React.FC<MapListItemProps> = ({
@@ -41,6 +43,7 @@ const MapListItem: React.FC<MapListItemProps> = ({
     onVisibilityToggle,
     onDelete,
     mapsLocked = false,
+    depth = 0,
 }) => {
     const id = mapKeyOf(map);
     const {
@@ -59,7 +62,7 @@ const MapListItem: React.FC<MapListItemProps> = ({
     return (
         <div
             ref={setNodeRef}
-            style={style}
+            style={{ ...style, paddingLeft: 6 + depth * 12 }}
             onClick={onSelect}
             className={cn(
                 'group flex min-h-10 cursor-pointer items-center gap-2 rounded-md p-1.5 transition-colors',
@@ -103,7 +106,7 @@ const MapListItem: React.FC<MapListItemProps> = ({
                         className="truncate text-sm text-foreground"
                         title={map.folder ? `${map.folder}/${map.name}` : map.name}
                     >
-                        {map.name}
+                        {isAiLayerMap(map) ? `↳ ${map.name}` : map.name}
                     </span>
                 </div>
                 <button
@@ -241,23 +244,29 @@ export const MapListSidebar: React.FC<MapListSidebarProps> = ({
                         strategy={verticalListSortingStrategy}
                     >
                         <div className="space-y-1">
-                            {scene.maps.map((map) => {
-                                const id = mapKeyOf(map);
-                                return (
-                                    <MapListItem
-                                        key={id}
-                                        map={map}
-                                        isActive={
-                                            id === scene.activeMapId ||
-                                            map.name === scene.activeMapId
-                                        }
-                                        onSelect={() => onMapSelect(id)}
-                                        onVisibilityToggle={() => onMapVisibilityToggle(id)}
-                                        onDelete={() => onMapDelete(id)}
-                                        mapsLocked={mapsLocked}
-                                    />
-                                );
-                            })}
+                            {(() => {
+                                const byKey = mapsByKeyMap(scene.maps);
+                                return scene.maps.map((map) => {
+                                    const id = mapKeyOf(map);
+                                    return (
+                                        <MapListItem
+                                            key={id}
+                                            map={map}
+                                            depth={parentDepth(map, byKey)}
+                                            isActive={
+                                                id === scene.activeMapId ||
+                                                map.name === scene.activeMapId
+                                            }
+                                            onSelect={() => onMapSelect(id)}
+                                            onVisibilityToggle={() =>
+                                                onMapVisibilityToggle(id)
+                                            }
+                                            onDelete={() => onMapDelete(id)}
+                                            mapsLocked={mapsLocked}
+                                        />
+                                    );
+                                });
+                            })()}
                         </div>
                     </SortableContext>
                 </DndContext>

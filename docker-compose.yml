@@ -12,10 +12,13 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - STORAGE_ROOT=/app/storage
+      # ComfyUI on LAN (DGX Spark)
+      - COMFYUI_BASE_URL=http://192.168.1.153:8188
     restart: unless-stopped
     volumes:
       # All user data (maps, scenes, sounds, DB, logs, monsters, …)
       - ./storage:/app/storage
+      - ./backend/comfy:/app/comfy:ro
     healthcheck:
       test: [ "CMD", "curl", "-f", "http://localhost:8010/health" ]
       interval: 30s

@@ -1,6 +1,11 @@
 export interface MapData {
     name: string;
     folder?: string | null;
+    /**
+     * When set, position/scale/rotation are relative to this parent map
+     * (parent-local pixel space). Multi-level parenting is supported.
+     */
+    parentMapKey?: string | null;
     data: {
         position: {
             x: number;
