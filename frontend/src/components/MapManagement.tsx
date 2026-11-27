@@ -589,6 +589,18 @@ export const MapManagement: React.FC<MapManagementProps> = ({
         }
     }, [query, filteredFolders, allAvailableMaps]);
 
+    // When a folder has no maps of its own (only subfolders), preview nested maps instead
+    const folderHasOnlySubfolders = useMemo(() => {
+        if (query) return false;
+        const directKey = selectedFolder || 'root';
+        const directMaps = mapsByFolder[directKey] || [];
+        if (directMaps.length > 0) return false;
+        if (selectedFolder === null) {
+            return mapFolders.some((f) => !f.parent || f.parent === '');
+        }
+        return mapFolders.some((f) => f.parent === selectedFolder);
+    }, [query, selectedFolder, mapsByFolder, mapFolders]);
+
     const gridMaps = useMemo(() => {
         if (query) {
             return allAvailableMaps.filter(
@@ -597,9 +609,20 @@ export const MapManagement: React.FC<MapManagementProps> = ({
                     (m.folder && m.folder.toLowerCase().includes(query))
             );
         }
+        if (folderHasOnlySubfolders) {
+            if (selectedFolder === null) return allAvailableMaps;
+            const prefix = selectedFolder + '/';
+            return allAvailableMaps.filter((m) => m.folder?.startsWith(prefix) ?? false);
+        }
         const folderKey = selectedFolder || 'root';
         return mapsByFolder[folderKey] || [];
-    }, [query, allAvailableMaps, selectedFolder, mapsByFolder]);
+    }, [
+        query,
+        allAvailableMaps,
+        selectedFolder,
+        mapsByFolder,
+        folderHasOnlySubfolders,
+    ]);
 
     const handleCreateFolder = async () => {
         if (!newFolderName.trim()) return;
@@ -980,8 +1003,8 @@ export const MapManagement: React.FC<MapManagementProps> = ({
         query
             ? `Search results (${gridMaps.length})`
             : selectedFolder
-              ? selectedFolder
-              : `Root (${gridMaps.length})`;
+              ? `${selectedFolder} (${gridMaps.length})`
+              : `All maps (${gridMaps.length})`;
 
     return (
         <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -1083,7 +1106,7 @@ export const MapManagement: React.FC<MapManagementProps> = ({
                                     )}
                                     onClick={() => setSelectedFolder(null)}
                                 >
-                                    All root maps
+                                    All maps
                                 </button>
                                 {renderFolderTree(null, 0)}
                             </div>
@@ -1143,7 +1166,9 @@ export const MapManagement: React.FC<MapManagementProps> = ({
                                                     key={mapKeyOf(map)}
                                                     map={map}
                                                     isSelected={selectedMapKeys.has(mapKeyOf(map))}
-                                                    showFolderBreadcrumb={Boolean(query)}
+                                                    showFolderBreadcrumb={
+                                                        Boolean(query) || folderHasOnlySubfolders
+                                                    }
                                                     onToggleSelect={toggleMapSelection}
                                                     onRename={handleRenameMap}
                                                     onDelete={confirmDeleteMap}
