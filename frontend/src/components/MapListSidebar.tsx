@@ -46,13 +46,15 @@ const MapListItem: React.FC<MapListItemProps> = ({
     depth = 0,
 }) => {
     const id = mapKeyOf(map);
+    const isAiLayer = isAiLayerMap(map);
+    const sortDisabled = mapsLocked || isAiLayer;
     const {
         attributes,
         listeners,
         setNodeRef,
         transform,
         transition,
-    } = useSortable({ id, disabled: mapsLocked });
+    } = useSortable({ id, disabled: sortDisabled });
 
     const style = {
         transform: CSS.Transform.toString(transform),
@@ -63,22 +65,28 @@ const MapListItem: React.FC<MapListItemProps> = ({
         <div
             ref={setNodeRef}
             style={{ ...style, paddingLeft: 6 + depth * 12 }}
-            onClick={onSelect}
+            onClick={isAiLayer ? undefined : onSelect}
             className={cn(
-                'group flex min-h-10 cursor-pointer items-center gap-2 rounded-md p-1.5 transition-colors',
+                'group flex min-h-10 items-center gap-2 rounded-md p-1.5 transition-colors',
+                isAiLayer ? 'cursor-default' : 'cursor-pointer',
                 isActive
                     ? 'bg-accent/20 ring-1 ring-border'
-                    : 'hover:bg-accent/10'
+                    : !isAiLayer && 'hover:bg-accent/10'
             )}
+            title={
+                isAiLayer
+                    ? 'AI layers stay locked to their parent map'
+                    : undefined
+            }
         >
             <div
                 className={cn(
                     'rounded p-1 shrink-0',
-                    mapsLocked
+                    sortDisabled
                         ? 'cursor-not-allowed opacity-40'
                         : 'cursor-grab hover:bg-accent/20',
                 )}
-                {...(mapsLocked ? {} : { ...attributes, ...listeners })}
+                {...(sortDisabled ? {} : { ...attributes, ...listeners })}
             >
                 <GripVertical className="h-3 w-3 text-muted-foreground" />
             </div>
@@ -103,10 +111,15 @@ const MapListItem: React.FC<MapListItemProps> = ({
                         )}
                     </button>
                     <span
-                        className="truncate text-sm text-foreground"
+                        className={cn(
+                            'truncate text-sm',
+                            isAiLayer
+                                ? 'text-muted-foreground'
+                                : 'text-foreground'
+                        )}
                         title={map.folder ? `${map.folder}/${map.name}` : map.name}
                     >
-                        {isAiLayerMap(map) ? `↳ ${map.name}` : map.name}
+                        {isAiLayer ? `↳ ${map.name}` : map.name}
                     </span>
                 </div>
                 <button
@@ -175,13 +188,23 @@ export const MapListSidebar: React.FC<MapListSidebarProps> = ({
     const handleDragEnd = (event: DragEndEvent) => {
         if (mapsLocked) return;
         const { active, over } = event;
-        if (over && active.id !== over.id) {
-            const oldIndex = scene.maps.findIndex((map) => mapKeyOf(map) === active.id);
-            const newIndex = scene.maps.findIndex((map) => mapKeyOf(map) === over.id);
-            if (oldIndex < 0 || newIndex < 0) return;
-            const newMaps = arrayMove([...scene.maps], oldIndex, newIndex);
-            onMapsReorder(newMaps);
+        if (!over || active.id === over.id) return;
+        const activeMap = scene.maps.find((map) => mapKeyOf(map) === active.id);
+        const overMap = scene.maps.find((map) => mapKeyOf(map) === over.id);
+        // AI child layers stay glued to parent order — never drag them.
+        if (
+            !activeMap ||
+            !overMap ||
+            isAiLayerMap(activeMap) ||
+            isAiLayerMap(overMap)
+        ) {
+            return;
         }
+        const oldIndex = scene.maps.findIndex((map) => mapKeyOf(map) === active.id);
+        const newIndex = scene.maps.findIndex((map) => mapKeyOf(map) === over.id);
+        if (oldIndex < 0 || newIndex < 0) return;
+        const newMaps = arrayMove([...scene.maps], oldIndex, newIndex);
+        onMapsReorder(newMaps);
     };
 
     return (
@@ -197,6 +220,8 @@ export const MapListSidebar: React.FC<MapListSidebarProps> = ({
                         : 560
                 )}
                 onClose={onClose}
+                onTitleClick={() => onMapSelect(null)}
+                titleTooltip="Deselect map"
                 headerActions={
                     <>
                         {onToggleMapsLocked && (
@@ -261,10 +286,15 @@ export const MapListSidebar: React.FC<MapListSidebarProps> = ({
                                             map={map}
                                             depth={parentDepth(map, byKey)}
                                             isActive={
-                                                id === scene.activeMapId ||
-                                                map.name === scene.activeMapId
+                                                !isAiLayerMap(map) &&
+                                                (id === scene.activeMapId ||
+                                                    map.name === scene.activeMapId)
                                             }
-                                            onSelect={() => onMapSelect(id)}
+                                            onSelect={() => {
+                                                if (!isAiLayerMap(map)) {
+                                                    onMapSelect(id);
+                                                }
+                                            }}
                                             onVisibilityToggle={() =>
                                                 onMapVisibilityToggle(id)
                                             }

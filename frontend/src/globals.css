@@ -173,6 +173,11 @@ body {
     @apply bg-card/60 backdrop-blur-xl border border-border/50 shadow-lg;
   }
 
+  /* Opaque panels for 4K / signage — no backdrop-blur (expensive at high res). */
+  .table-panel {
+    @apply border border-border/50 bg-card shadow-md;
+  }
+
   .glass-panel-header {
     @apply border-b border-border/50 px-4 py-3;
   }

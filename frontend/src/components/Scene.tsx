@@ -89,14 +89,15 @@ import { FogOfWarPalette } from './FogOfWarPalette';
 import { MapAiDraftBar, type ActiveMapDraft } from './MapAiDraftBar';
 import { MapInpaintTool } from './MapInpaintTool';
 import {
+    deleteAiLayerFile,
     draftPreviewUrl,
     fetchComfyStatus,
     fetchMapAiLayers,
-    patchMapAiLayer,
     type AiAcceptLayerResult,
 } from '@/services/mapAi';
 import {
     collectSubtreeKeys,
+    isAiLayerMap,
     mapsByKeyMap,
     resolveWorldTransform,
 } from '@/utils/mapParenting';
@@ -508,20 +509,9 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                 }),
                 options,
             );
-            // Persist relative pose for AI layers (debounced via live vs commit).
-            if (updatedMap.parentMapKey && !options?.live) {
-                void patchMapAiLayer({
-                    name: updatedMap.name,
-                    folder: updatedMap.folder ?? null,
-                    relative: {
-                        x: updatedMap.data.position.x,
-                        y: updatedMap.data.position.y,
-                        scale: updatedMap.data.scale ?? 1,
-                        rotation: updatedMap.data.rotation ?? 0,
-                    },
-                }).catch((err) => {
-                    console.warn('Failed to persist AI layer pose', err);
-                });
+            // AI layers stay locked to parent — never rewrite relative pose from UI.
+            if (isAiLayerMap(updatedMap)) {
+                return;
             }
         },
         [applyScenePatch],
@@ -1087,18 +1077,40 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
     };
 
     const handleDeleteMap = (mapId: string) => {
-        // Scene detach only — library files + .ai_layers.json stay so re-add restores layers.
-        const removeKeys = collectSubtreeKeys(mapId, scene.maps);
-        const updatedScene = {
-            ...scene,
-            maps: scene.maps.filter((m) => !removeKeys.has(mapKeyOf(m))),
-            activeMapId:
-                scene.activeMapId && removeKeys.has(scene.activeMapId)
-                    ? null
-                    : scene.activeMapId,
+        const target = scene.maps.find(
+            (m) => mapKeyOf(m) === mapId || m.name === mapId
+        );
+        const removeFromScene = () => {
+            const removeKeys = collectSubtreeKeys(mapId, scene.maps);
+            const updatedScene = {
+                ...scene,
+                maps: scene.maps.filter((m) => !removeKeys.has(mapKeyOf(m))),
+                activeMapId:
+                    scene.activeMapId && removeKeys.has(scene.activeMapId)
+                        ? null
+                        : scene.activeMapId,
+            };
+            setScene(updatedScene);
+            websocketService.sendSceneUpdate(updatedScene);
         };
-        setScene(updatedScene);
-        websocketService.sendSceneUpdate(updatedScene);
+
+        // AI children: permanently delete overlay files so re-attach cannot revive them.
+        if (target && isAiLayerMap(target)) {
+            void deleteAiLayerFile(target.name, target.folder ?? null)
+                .then(removeFromScene)
+                .catch((err) => {
+                    console.error('Failed to delete AI layer', err);
+                    toast({
+                        title: 'Error',
+                        description: 'Failed to delete AI layer. Please try again.',
+                        variant: 'destructive',
+                    });
+                });
+            return;
+        }
+
+        // Root maps: scene detach only — library files stay so re-add restores layers.
+        removeFromScene();
     };
 
     const handleEncounterUpdate = (update: {
@@ -2685,7 +2697,7 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                             const updatedScene = {
                                 ...prev,
                                 maps: nextMaps,
-                                activeMapId: mapKeyOf(layerMap),
+                                activeMapId: layer.parentMapKey,
                             };
                             websocketService.sendSceneUpdate(updatedScene);
                             return updatedScene;

@@ -276,6 +276,24 @@ export async function patchMapAiLayer(payload: {
     }
 }
 
+/** Permanently delete an AI overlay (PNG + tiles + manifest entry). */
+export async function deleteAiLayerFile(
+    name: string,
+    folder?: string | null
+): Promise<void> {
+    const params = new URLSearchParams();
+    if (folder) params.set('folder', folder);
+    const qs = params.toString();
+    const res = await fetch(
+        `${getApiUrl()}/maps/file/${encodeURIComponent(name)}${qs ? `?${qs}` : ''}`,
+        { method: 'DELETE', headers: authHeaders(false) }
+    );
+    if (!res.ok) {
+        const text = await res.text();
+        throw new Error(text || 'Failed to delete AI layer');
+    }
+}
+
 export async function discardAiDraft(draftId: string): Promise<void> {
     const res = await fetch(`${getApiUrl()}/maps/ai/discard`, {
         method: 'POST',

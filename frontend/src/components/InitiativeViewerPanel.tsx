@@ -140,9 +140,11 @@ export const InitiativeViewerPanel: React.FC<InitiativeViewerPanelProps> = ({
         []
     );
 
+    const panelClass = large ? 'table-panel' : 'glass-panel';
+
     if (sorted.length === 0) {
         return (
-            <div className="glass-panel rounded-xl px-8 py-12 text-center">
+            <div className={cn(panelClass, 'rounded-xl px-8 py-12 text-center')}>
                 <p className="text-muted-foreground">
                     No initiative order has been set
                 </p>
@@ -158,7 +160,8 @@ export const InitiativeViewerPanel: React.FC<InitiativeViewerPanelProps> = ({
             {currentEntry && (
                 <div
                     className={cn(
-                        'glass-panel rounded-xl',
+                        panelClass,
+                        'rounded-xl',
                         large ? 'px-8 py-6' : 'px-6 py-5 lg:px-8 lg:py-6'
                     )}
                 >
@@ -224,7 +227,8 @@ export const InitiativeViewerPanel: React.FC<InitiativeViewerPanelProps> = ({
             <div
                 ref={listRef}
                 className={cn(
-                    'glass-panel glass-panel-scroll overflow-y-auto rounded-xl',
+                    panelClass,
+                    'glass-panel-scroll overflow-y-auto rounded-xl',
                     listClassName ?? 'max-h-[min(70vh,32rem)]'
                 )}
                 role="list"

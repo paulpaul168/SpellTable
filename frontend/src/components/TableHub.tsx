@@ -199,45 +199,7 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
 
     return (
         <div className="dark relative flex h-dvh w-dvw flex-col overflow-hidden bg-gameboard text-foreground">
-            <div className="absolute right-4 top-4 z-[1000] flex items-center gap-2">
-                <Button
-                    type="button"
-                    size="lg"
-                    variant="secondary"
-                    className="h-12 min-w-[3rem] touch-manipulation gap-2 px-4 text-base"
-                    onClick={() => void toggleFullscreen()}
-                >
-                    {isFullscreen ? (
-                        <Minimize2 className="h-5 w-5" />
-                    ) : (
-                        <Maximize2 className="h-5 w-5" />
-                    )}
-                    {isFullscreen ? 'Exit' : 'Fullscreen'}
-                </Button>
-                {!isFullscreen && (
-                    <div className="glass-panel rounded-full px-3 py-1.5">
-                        <div className="flex items-center gap-2">
-                            {connectionStatus === 'connected' ? (
-                                <>
-                                    <div className="h-2.5 w-2.5 rounded-full bg-primary" />
-                                    <span className="text-xs font-medium text-primary">
-                                        Connected
-                                    </span>
-                                </>
-                            ) : (
-                                <>
-                                    <div className="h-2.5 w-2.5 rounded-full bg-muted-foreground/50" />
-                                    <span className="text-xs font-medium capitalize text-muted-foreground">
-                                        {connectionStatus}
-                                    </span>
-                                </>
-                            )}
-                        </div>
-                    </div>
-                )}
-            </div>
-
-            <div className="flex min-h-0 flex-1 gap-4 p-4 pt-16 pb-28 lg:gap-6 lg:p-6 lg:pt-16 lg:pb-32">
+            <div className="flex min-h-0 flex-1 gap-4 p-4 pb-28 lg:gap-6 lg:p-6 lg:pb-32">
                 <section className="flex w-[40%] min-w-0 flex-col">
                     <h1 className="mb-3 text-2xl font-semibold tracking-tight lg:text-3xl">
                         Initiative
@@ -258,9 +220,9 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
                 </section>
 
                 <section className="flex w-[60%] min-w-0 flex-col">
-                    <div className="glass-panel flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl p-4 lg:p-6">
-                        <div className="mb-3 flex items-baseline justify-between gap-3">
-                            <div>
+                    <div className="table-panel flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl p-4 lg:p-6 contain-paint">
+                        <div className="mb-3 flex items-start justify-between gap-3">
+                            <div className="min-w-0">
                                 <p className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
                                     {media.kind === 'handout'
                                         ? 'Handout'
@@ -276,11 +238,48 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
                                     {media.title}
                                 </h2>
                             </div>
-                            {handout && (
-                                <p className="shrink-0 text-sm text-amber-200/90">
-                                    DM handout active
-                                </p>
-                            )}
+                            <div className="flex shrink-0 items-center gap-2">
+                                {handout && (
+                                    <p className="text-sm text-amber-200/90">
+                                        DM handout active
+                                    </p>
+                                )}
+                                {!isFullscreen && (
+                                    <div className="table-panel rounded-full px-2.5 py-1">
+                                        <div className="flex items-center gap-1.5">
+                                            {connectionStatus === 'connected' ? (
+                                                <>
+                                                    <div className="h-2 w-2 rounded-full bg-primary" />
+                                                    <span className="text-xs font-medium text-primary">
+                                                        Connected
+                                                    </span>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <div className="h-2 w-2 rounded-full bg-muted-foreground/50" />
+                                                    <span className="text-xs font-medium capitalize text-muted-foreground">
+                                                        {connectionStatus}
+                                                    </span>
+                                                </>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="secondary"
+                                    className="h-8 touch-manipulation gap-1.5 px-2.5 text-sm"
+                                    onClick={() => void toggleFullscreen()}
+                                >
+                                    {isFullscreen ? (
+                                        <Minimize2 className="h-4 w-4" />
+                                    ) : (
+                                        <Maximize2 className="h-4 w-4" />
+                                    )}
+                                    {isFullscreen ? 'Exit' : 'Fullscreen'}
+                                </Button>
+                            </div>
                         </div>
 
                         <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg bg-black/30">
@@ -290,12 +289,16 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
                                     <img
                                         src={media.url}
                                         alt={media.title}
+                                        decoding="async"
+                                        draggable={false}
                                         className="max-h-full max-w-full object-contain"
                                     />
                                 ) : (
                                     <AuthedImage
                                         src={media.url}
                                         alt={media.title}
+                                        decoding="async"
+                                        draggable={false}
                                         className="max-h-full max-w-full object-contain"
                                     />
                                 )
@@ -322,7 +325,7 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
                 </section>
             </div>
 
-            <div className="absolute inset-x-0 bottom-0 z-[1000] flex items-center justify-center gap-3 border-t border-border/40 bg-gameboard/95 px-4 py-3 backdrop-blur-sm lg:gap-4 lg:py-4">
+            <div className="absolute inset-x-0 bottom-0 z-[1000] flex items-center justify-center gap-3 border-t border-border/40 bg-gameboard px-4 py-3 lg:gap-4 lg:py-4">
                 <Button
                     type="button"
                     size="lg"
