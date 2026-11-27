@@ -1,6 +1,11 @@
 export interface MapData {
     name: string;
     folder?: string | null;
+    /**
+     * When set, position/scale/rotation are relative to this parent map
+     * (parent-local pixel space). Multi-level parenting is supported.
+     */
+    parentMapKey?: string | null;
     data: {
         position: {
             x: number;
@@ -36,6 +41,34 @@ export interface InitiativeEntry {
     tokenSize?: number;
     /** Grid cell-center stops accumulated during this combatant's current turn. */
     turnMovementPath?: MapPosition[];
+    /** Library monster template name when added from monster management. */
+    monsterName?: string;
+    /** Expended spell slots by tier: index 0 = 1st … 8 = 9th. */
+    spellSlotsExpended?: number[];
+    /** Snapshot of slot maxima when the combatant was added. */
+    spellSlotMaximum?: number[];
+    /** Per-day / limited innate spell uses expended, keyed by spell name. */
+    innateUsesExpended?: Record<string, number>;
+    /**
+     * Art file path: under storage/monsters/images/ when imageSource is 'monster'
+     * (default), or relative under storage/maps/ when imageSource is 'map'
+     * (e.g. CoS/portraits/Thoradin.png).
+     */
+    imagePath?: string;
+    /** Where imagePath lives. Default 'monster' for existing entries. */
+    imageSource?: 'monster' | 'map';
+}
+
+export interface TableHandout {
+    kind: 'scene';
+    path: string;
+    name?: string;
+}
+
+export interface TableDisplay {
+    handout?: TableHandout | null;
+    /** When true, hub shows current-turn monster art if no handout is active. */
+    autoShowMonsterArt?: boolean;
 }
 
 export interface EncounterHistoryEntry {
@@ -88,8 +121,11 @@ export interface Scene {
     id: string;
     name: string;
     folder?: string;
+    /** Order within folder (or root); lower first. */
+    sortOrder?: number;
     maps: MapData[];
     activeMapId: string | null;
+    images?: SceneImage[];
     gridSettings: {
         showGrid: boolean;
         gridSize: number;
@@ -108,6 +144,10 @@ export interface Scene {
         aoeStagedReveal?: boolean;
         /** When true, maps cannot be moved, scaled, or rotated on the play area. Default false. */
         mapsLocked?: boolean;
+        /** Max map.data.scale for wheel zoom. Default 5. */
+        mapMaxScale?: number;
+        /** When true, wheel zoom/rotate uses finer steps. Default false. */
+        mapZoomFine?: boolean;
         /** Default token grid footprint when entry.tokenFootprint is unset. */
         defaultTokenFootprint?: 1 | 2 | 3;
         /** @deprecated Use defaultTokenFootprint */
@@ -124,4 +164,6 @@ export interface Scene {
     showCurrentPlayer: boolean;
     aoeMarkers?: AoEMarker[];
     fogOfWar?: FogOfWar[];
+    /** Player table hub state (handouts / auto art). Ignored by /viewer map. */
+    tableDisplay?: TableDisplay;
 } 

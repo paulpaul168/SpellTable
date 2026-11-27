@@ -28,11 +28,13 @@ import {
     Shield,
     BookOpen,
     Skull,
+    Dices,
     Menu,
     Map as MapIcon,
     Cloud,
     ScreenShare,
     ScreenShareOff,
+    Sparkles,
 } from 'lucide-react';
 import {
     Dialog,
@@ -50,15 +52,19 @@ import {
     DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { SaveSceneDialog } from './SaveSceneDialog';
-import { LoadSceneDialog } from './LoadSceneDialog';
 import { MapListSidebar } from './MapListSidebar';
 import { useToast } from "@/components/ui/use-toast";
 import { useScreenSharePublisher } from '@/hooks/useScreenSharePublisher';
-import { InitiativeSidebar } from './InitiativeSidebar';
+import {
+    InitiativeSidebar,
+    type InitiativeSidebarHandle,
+} from './InitiativeSidebar';
+import { EncounterGeneratorDialog } from './EncounterGeneratorDialog';
 import { EncounterHistoryEntry, InitiativeEntry } from '@/types/map';
 import { SceneManagement } from './SceneManagement';
 import { Soundboard } from './Soundboard';
 import { cn } from '@/lib/utils';
+import { getJsonCookie, setJsonCookie } from '@/lib/cookies';
 import { InitiativeIndicator } from './InitiativeIndicator';
 import { AoEMarker } from './AoEMarker';
 import { CombatantToken } from './CombatantToken';
@@ -80,6 +86,24 @@ import { TokenMovementTrail } from './TokenMovementTrail';
 import type { MeasurePoint } from '@/utils/measureDistance';
 import { computeTurnMovementTrail } from '@/utils/turnMovementTrail';
 import { FogOfWarPalette } from './FogOfWarPalette';
+import { MapAiDraftBar, type ActiveMapDraft } from './MapAiDraftBar';
+import { MapInpaintTool } from './MapInpaintTool';
+import {
+    draftPreviewUrl,
+    fetchComfyStatus,
+    fetchMapAiLayers,
+    patchMapAiLayer,
+    type AiAcceptLayerResult,
+} from '@/services/mapAi';
+import {
+    collectSubtreeKeys,
+    mapsByKeyMap,
+    resolveWorldTransform,
+} from '@/utils/mapParenting';
+import {
+    insertLayersNearParents,
+    missingAiLayersForMaps,
+} from '@/utils/aiLayerAttach';
 import { DisplayCalculator } from './DisplayCalculator';
 import { BackupDialog } from './BackupDialog';
 import { GameboardMenu } from './GameboardMenu';
@@ -89,8 +113,16 @@ import { playAreaLayerZIndex } from '@/utils/playAreaLayers';
 import { MoveEverythingDialog } from './MoveEverythingDialog';
 import { UserManagementDialog } from './UserManagementDialog';
 import { useAuth } from '@/contexts/AuthContext';
+import { authService } from '@/services/auth';
 import {getApiUrl} from "@/utils/api";
 import {MonsterManagementDialog} from "@/components/MonsterManagementDialog";
+import { TableHandoutDialog } from '@/components/TableHandoutDialog';
+import {
+    mapKeyOf,
+    normalizeActiveMapId,
+    sameMap,
+    type MapIdentity,
+} from '@/utils/mapUrls';
 
 function withMigratedAoEMarkers(
     scene: SceneType,
@@ -137,6 +169,36 @@ const SceneOperationStatusDialog: React.FC<SceneOperationStatusDialogProps> = ({
     );
 };
 
+const DOCK_COOKIE = 'spelltable_dock';
+
+type DockCookieState = {
+    showMapList: boolean;
+    showInitiative: boolean;
+    showEnemyStatBlock: boolean;
+    isSoundboardOpen: boolean;
+    isCleanLayout: boolean;
+    isAoEPaletteOpen: boolean;
+    isFogOfWarPaletteOpen: boolean;
+    isAiInpaintOpen: boolean;
+};
+
+const DEFAULT_DOCK_COOKIE: DockCookieState = {
+    showMapList: false,
+    showInitiative: true,
+    showEnemyStatBlock: true,
+    isSoundboardOpen: false,
+    isCleanLayout: false,
+    isAoEPaletteOpen: false,
+    isFogOfWarPaletteOpen: false,
+    isAiInpaintOpen: false,
+};
+
+function readDockCookie(): DockCookieState {
+    const stored = getJsonCookie<Partial<DockCookieState>>(DOCK_COOKIE);
+    if (!stored) return { ...DEFAULT_DOCK_COOKIE };
+    return { ...DEFAULT_DOCK_COOKIE, ...stored };
+}
+
 export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, initialDisplayScale = 1.0 }) => {
     const { toast } = useToast();
     const { user, logout, isAdmin: isUserAdmin } = useAuth();
@@ -145,45 +207,74 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         startSharing,
         stopSharing,
     } = useScreenSharePublisher();
-    const [scene, setScene] = useState<SceneType>({
-        id: initialScene?.id || 'default',
-        name: initialScene?.name || 'Default Scene',
-        maps: initialScene?.maps || [],
-        activeMapId: initialScene?.activeMapId || null,
-        gridSettings: initialScene?.gridSettings || {
-            showGrid: true,
-            gridSize: 50,
-            useFixedGrid: true,
-            gridCellsX: 18,
-            gridCellsY: 32
-        },
-        initiativeOrder: initialScene?.initiativeOrder || [],
-        encounterHistory: initialScene?.encounterHistory || [],
-        showCurrentPlayer: true,
-        aoeMarkers: initialScene?.aoeMarkers || [],
-        fogOfWar: initialScene?.fogOfWar || [],
+    const [scene, setScene] = useState<SceneType>(() => {
+        const maps = initialScene?.maps || [];
+        return {
+            id: initialScene?.id || 'default',
+            name: initialScene?.name || 'Default Scene',
+            maps,
+            activeMapId: normalizeActiveMapId(initialScene?.activeMapId || null, maps),
+            gridSettings: initialScene?.gridSettings || {
+                showGrid: true,
+                gridSize: 50,
+                useFixedGrid: true,
+                gridCellsX: 18,
+                gridCellsY: 32
+            },
+            initiativeOrder: initialScene?.initiativeOrder || [],
+            encounterHistory: initialScene?.encounterHistory || [],
+            showCurrentPlayer: true,
+            aoeMarkers: initialScene?.aoeMarkers || [],
+            fogOfWar: initialScene?.fogOfWar || [],
+            images: initialScene?.images || [],
+            sortOrder: initialScene?.sortOrder,
+            folder: initialScene?.folder,
+            tableDisplay: initialScene?.tableDisplay ?? {
+                autoShowMonsterArt: false,
+                handout: null,
+            },
+        };
     });
     const [connectionStatus, setConnectionStatus] = useState('connecting');
     const [isUploadOpen, setIsUploadOpen] = useState(false);
     const [isSaveSceneOpen, setIsSaveSceneOpen] = useState(false);
-    const [isLoadSceneOpen, setIsLoadSceneOpen] = useState(false);
-    const [savedScenes, setSavedScenes] = useState<SceneType[]>([]);
     const [operationStatus, setOperationStatus] = useState<{
         type: 'success' | 'error' | 'info';
         message: string;
     } | null>(null);
     const [isViewerMode] = useState(false);
-    const [showMapList, setShowMapList] = useState(false);
-    const [showInitiative, setShowInitiative] = useState(true);
+    const [showMapList, setShowMapList] = useState(DEFAULT_DOCK_COOKIE.showMapList);
+    const [showInitiative, setShowInitiative] = useState(
+        DEFAULT_DOCK_COOKIE.showInitiative
+    );
+    const [showEnemyStatBlock, setShowEnemyStatBlock] = useState(
+        DEFAULT_DOCK_COOKIE.showEnemyStatBlock
+    );
     const [isSceneManagementOpen, setIsSceneManagementOpen] = useState(false);
-    const [isSoundboardOpen, setIsSoundboardOpen] = useState(false);
-    const [isCleanLayout, setIsCleanLayout] = useState(false);
-    const [isAoEPaletteOpen, setIsAoEPaletteOpen] = useState(false);
-    const [isFogOfWarPaletteOpen, setIsFogOfWarPaletteOpen] = useState(false);
+    const [isSoundboardOpen, setIsSoundboardOpen] = useState(
+        DEFAULT_DOCK_COOKIE.isSoundboardOpen
+    );
+    const [isCleanLayout, setIsCleanLayout] = useState(
+        DEFAULT_DOCK_COOKIE.isCleanLayout
+    );
+    const [isAoEPaletteOpen, setIsAoEPaletteOpen] = useState(
+        DEFAULT_DOCK_COOKIE.isAoEPaletteOpen
+    );
+    const [isFogOfWarPaletteOpen, setIsFogOfWarPaletteOpen] = useState(
+        DEFAULT_DOCK_COOKIE.isFogOfWarPaletteOpen
+    );
+    const [isAiInpaintOpen, setIsAiInpaintOpen] = useState(
+        DEFAULT_DOCK_COOKIE.isAiInpaintOpen
+    );
+    const [dockCookieReady, setDockCookieReady] = useState(false);
+    const [comfyEnabled, setComfyEnabled] = useState(false);
+    const [mapAiDraft, setMapAiDraft] = useState<ActiveMapDraft | null>(null);
+    const [showAiDraft, setShowAiDraft] = useState(true);
+    const [mapArtRevision, setMapArtRevision] = useState(0);
     const [isDisplayCalculatorOpen, setIsDisplayCalculatorOpen] = useState(false);
     const [isGridSettingsOpen, setIsGridSettingsOpen] = useState(false);
     const [isBackupDialogOpen, setIsBackupDialogOpen] = useState(false);
-    const [hideInvisibleMaps, setHideInvisibleMaps] = useState(false);
+    const [hideInvisibleMaps, setHideInvisibleMaps] = useState(true);
     const [highlightedMarkerId, setHighlightedMarkerId] = useState<string | null>(null);
     const [highlightedFogOfWarId, setHighlightedFogOfWarId] = useState<string | null>(null);
     const [locatePulse, setLocatePulse] = useState<{ entryId: string; pulseId: number } | null>(
@@ -195,6 +286,9 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
     const [isViewerRotated, setIsViewerRotated] = useState(false);
     const [isUserManagementOpen, setIsUserManagementOpen] = useState(false);
     const [isMonsterManagementOpen, setIsMonsterManagementOpen] = useState(false);
+    const [isEncounterGeneratorOpen, setIsEncounterGeneratorOpen] = useState(false);
+    const [isTableHandoutOpen, setIsTableHandoutOpen] = useState(false);
+    const initiativeSidebarRef = useRef<InitiativeSidebarHandle>(null);
     const [placingEntryId, setPlacingEntryId] = useState<string | null>(null);
     const [gameboardActiveTool, setGameboardActiveTool] = useState('pointer');
     const { isDarkMode, brightness, applyNightMode } = useNightMode();
@@ -226,6 +320,43 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         }
     }, [currentTurnEntryId]);
 
+    useEffect(() => {
+        const stored = readDockCookie();
+        setShowMapList(stored.showMapList);
+        setShowInitiative(stored.showInitiative);
+        setShowEnemyStatBlock(stored.showEnemyStatBlock);
+        setIsSoundboardOpen(stored.isSoundboardOpen);
+        setIsCleanLayout(stored.isCleanLayout);
+        setIsAoEPaletteOpen(stored.isAoEPaletteOpen);
+        setIsFogOfWarPaletteOpen(stored.isFogOfWarPaletteOpen);
+        setIsAiInpaintOpen(stored.isAiInpaintOpen);
+        setDockCookieReady(true);
+    }, []);
+
+    useEffect(() => {
+        if (!dockCookieReady) return;
+        setJsonCookie(DOCK_COOKIE, {
+            showMapList,
+            showInitiative,
+            showEnemyStatBlock,
+            isSoundboardOpen,
+            isCleanLayout,
+            isAoEPaletteOpen,
+            isFogOfWarPaletteOpen,
+            isAiInpaintOpen,
+        } satisfies DockCookieState);
+    }, [
+        dockCookieReady,
+        showMapList,
+        showInitiative,
+        showEnemyStatBlock,
+        isSoundboardOpen,
+        isCleanLayout,
+        isAoEPaletteOpen,
+        isFogOfWarPaletteOpen,
+        isAiInpaintOpen,
+    ]);
+
     const movementTrail = useMemo(
         () =>
             computeTurnMovementTrail({
@@ -250,6 +381,44 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
     );
 
     useEffect(() => {
+        if (!isAdmin) return;
+        void fetchComfyStatus()
+            .then((s) => setComfyEnabled(s.enabled && s.reachable))
+            .catch(() => setComfyEnabled(false));
+    }, [isAdmin]);
+
+    // Re-attach AI layers from manifests if the scene lost them (HMR / save race).
+    useEffect(() => {
+        if (!isAdmin || isViewerMode) return;
+        let cancelled = false;
+        const maps = scene.maps ?? [];
+        if (maps.length === 0) return;
+        void (async () => {
+            const missing = await missingAiLayersForMaps(maps);
+            if (cancelled || missing.length === 0) return;
+            setScene((prev) => {
+                const stillMissing = missing.filter(
+                    (layer) => !prev.maps.some((m) => mapKeyOf(m) === mapKeyOf(layer))
+                );
+                if (stillMissing.length === 0) return prev;
+                const nextMaps = insertLayersNearParents(prev.maps, stillMissing);
+                const next = { ...prev, maps: nextMaps };
+                websocketService.sendSceneUpdate(next);
+                return next;
+            });
+        })();
+        return () => {
+            cancelled = true;
+        };
+        // Re-run when map identity set changes (not on every pose tweak).
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [
+        isAdmin,
+        isViewerMode,
+        (scene.maps ?? []).map((m) => mapKeyOf(m)).join('|'),
+    ]);
+
+    useEffect(() => {
         websocketService.connect();
 
         const unsubscribe = websocketService.addListener((data) => {
@@ -259,15 +428,18 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
 
                 if (currentActiveMapId && currentActiveMapId !== incomingScene.activeMapId) {
                     const hasCurrentMapInIncoming = incomingScene.maps.some(
-                        (m) => m.name === currentActiveMapId,
+                        (m) =>
+                            mapKeyOf(m) === currentActiveMapId ||
+                            m.name === currentActiveMapId,
                     );
 
                     if (!hasCurrentMapInIncoming) {
                         const currentScene = sceneRef.current;
                         const potentialRenamedMap = currentScene.maps.find(
                             (m) =>
-                                !incomingScene.maps.some((im) => im.name === m.name) &&
-                                m.name === currentActiveMapId,
+                                !incomingScene.maps.some((im) => sameMap(im, m)) &&
+                                (mapKeyOf(m) === currentActiveMapId ||
+                                    m.name === currentActiveMapId),
                         );
 
                         if (potentialRenamedMap) {
@@ -276,9 +448,15 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                     }
                 }
 
+                const maps = data.scene.maps || [];
                 setScene(
                     applySceneWithAoEMigration({
                         ...data.scene,
+                        maps,
+                        activeMapId: normalizeActiveMapId(
+                            data.scene.activeMapId,
+                            maps,
+                        ),
                         gridSettings: data.scene.gridSettings || {
                             showGrid: true,
                             gridSize: 50
@@ -326,10 +504,25 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
             applyScenePatch(
                 (prev) => ({
                     ...prev,
-                    maps: prev.maps.map((m) => (m.name === updatedMap.name ? updatedMap : m)),
+                    maps: prev.maps.map((m) => (sameMap(m, updatedMap) ? updatedMap : m)),
                 }),
                 options,
             );
+            // Persist relative pose for AI layers (debounced via live vs commit).
+            if (updatedMap.parentMapKey && !options?.live) {
+                void patchMapAiLayer({
+                    name: updatedMap.name,
+                    folder: updatedMap.folder ?? null,
+                    relative: {
+                        x: updatedMap.data.position.x,
+                        y: updatedMap.data.position.y,
+                        scale: updatedMap.data.scale ?? 1,
+                        rotation: updatedMap.data.rotation ?? 0,
+                    },
+                }).catch((err) => {
+                    console.warn('Failed to persist AI layer pose', err);
+                });
+            }
         },
         [applyScenePatch],
     );
@@ -361,34 +554,90 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         };
     };
 
-    const addMapsToScene = async (mapNames: string[]) => {
-        const uniqueNames = [...new Set(mapNames.filter(Boolean))];
-        if (uniqueNames.length === 0) return;
+    const addMapsToScene = async (entries: MapIdentity[]) => {
+        const uniqueEntries: MapIdentity[] = [];
+        const seen = new Set<string>();
+        for (const entry of entries) {
+            if (!entry?.name) continue;
+            const key = mapKeyOf(entry);
+            if (seen.has(key)) continue;
+            seen.add(key);
+            uniqueEntries.push({
+                name: entry.name,
+                folder: entry.folder ?? null,
+            });
+        }
+        if (uniqueEntries.length === 0) return;
 
-        const namesToAdd = uniqueNames.filter(
-            (name) => !scene.maps.some((m) => m.name === name)
+        const entriesToAdd = uniqueEntries.filter(
+            (entry) => !scene.maps.some((m) => sameMap(m, entry))
         );
 
         try {
             let mapsToAppend: MapData[] = [];
 
-            if (namesToAdd.length > 0) {
+            if (entriesToAdd.length > 0) {
                 const API_BASE_URL = getApiUrl();
-                const listResponse = await fetch(`${API_BASE_URL}/maps/list`);
+                const listResponse = await fetch(`${API_BASE_URL}/maps/list`, {
+                    headers: { ...authService.getAuthHeader() },
+                });
                 if (!listResponse.ok) throw new Error('Failed to fetch map list');
 
                 const listData = await listResponse.json();
-                const libraryMaps: { name: string; folder?: string | null }[] =
-                    listData.maps || [];
+                const libraryMaps: MapIdentity[] = listData.maps || [];
 
                 const notFound: string[] = [];
-                for (const mapName of namesToAdd) {
-                    const mapInfo = libraryMaps.find((m) => m.name === mapName);
+                for (const entry of entriesToAdd) {
+                    const mapInfo = libraryMaps.find((m) => sameMap(m, entry));
                     if (!mapInfo) {
-                        notFound.push(mapName);
+                        notFound.push(mapKeyOf(entry));
                         continue;
                     }
-                    mapsToAppend.push(createMapDataForScene(mapName, mapInfo));
+                    const base = createMapDataForScene(mapInfo.name, {
+                        folder: mapInfo.folder ?? null,
+                    });
+                    mapsToAppend.push(base);
+
+                    // Auto-attach persisted AI overlay layers for this map.
+                    try {
+                        const layersResp = await fetchMapAiLayers(
+                            mapInfo.folder ?? null,
+                            mapInfo.name
+                        );
+                        const folder = mapInfo.folder ?? null;
+                        const existingKeys = new Set([
+                            ...scene.maps.map((m) => mapKeyOf(m)),
+                            ...mapsToAppend.map((m) => mapKeyOf(m)),
+                        ]);
+                        for (const layer of layersResp.layers || []) {
+                            const layerKey = folder
+                                ? `${folder}/${layer.name}`
+                                : layer.name;
+                            if (existingKeys.has(layerKey)) continue;
+                            const parentKey = folder
+                                ? `${folder}/${layer.parentName}`
+                                : layer.parentName;
+                            mapsToAppend.push({
+                                name: layer.name,
+                                folder: folder ?? undefined,
+                                parentMapKey: parentKey,
+                                data: {
+                                    position: {
+                                        x: layer.relative?.x ?? 0,
+                                        y: layer.relative?.y ?? 0,
+                                    },
+                                    useGridCoordinates: false,
+                                    useGridScaling: false,
+                                    scale: layer.relative?.scale ?? 1,
+                                    rotation: layer.relative?.rotation ?? 0,
+                                    isHidden: false,
+                                },
+                            });
+                            existingKeys.add(layerKey);
+                        }
+                    } catch (err) {
+                        console.warn('Failed to load AI layers for map', mapInfo.name, err);
+                    }
                 }
 
                 if (notFound.length > 0) {
@@ -401,23 +650,26 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                 }
             }
 
-            const activeMapId = uniqueNames[uniqueNames.length - 1];
+            const last = uniqueEntries[uniqueEntries.length - 1];
+            const activeMapId = mapKeyOf(last);
+            const nextMaps = [...scene.maps, ...mapsToAppend];
             const updatedScene = {
                 ...scene,
-                maps: [...scene.maps, ...mapsToAppend],
-                activeMapId,
+                maps: nextMaps,
+                activeMapId: normalizeActiveMapId(activeMapId, nextMaps) ?? activeMapId,
             };
 
             setScene(updatedScene);
             websocketService.sendSceneUpdate(updatedScene);
 
             if (mapsToAppend.length > 0) {
+                const baseCount = mapsToAppend.filter((m) => !m.parentMapKey).length;
                 toast({
                     title: 'Maps Added',
                     description:
-                        mapsToAppend.length === 1
-                            ? `Map "${mapsToAppend[0].name}" added to scene`
-                            : `${mapsToAppend.length} maps added to scene`,
+                        baseCount === 1
+                            ? `Map "${mapsToAppend.find((m) => !m.parentMapKey)?.name}" added to scene`
+                            : `${baseCount} maps added to scene`,
                     duration: 3000,
                 });
             }
@@ -432,12 +684,12 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         }
     };
 
-    const handleMapsAdd = (mapNames: string[]) => {
-        void addMapsToScene(mapNames);
+    const handleMapsAdd = (entries: MapIdentity[]) => {
+        void addMapsToScene(entries);
     };
 
-    const handleMapSelect = async (mapName: string | null) => {
-        if (!mapName) {
+    const handleMapSelect = async (mapId: string | null) => {
+        if (!mapId) {
             const updatedScene = {
                 ...scene,
                 activeMapId: null,
@@ -447,98 +699,133 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
             return;
         }
 
-        await addMapsToScene([mapName]);
+        const existing = scene.maps.find(
+            (m) => mapKeyOf(m) === mapId || m.name === mapId
+        );
+        if (existing) {
+            const key = mapKeyOf(existing);
+            const updatedScene = {
+                ...scene,
+                activeMapId: key,
+            };
+            setScene(updatedScene);
+            websocketService.sendSceneUpdate(updatedScene);
+            return;
+        }
+
+        // Treat as mapKey or bare name from library
+        const slash = mapId.lastIndexOf('/');
+        if (slash > 0) {
+            await addMapsToScene([
+                { folder: mapId.slice(0, slash), name: mapId.slice(slash + 1) },
+            ]);
+        } else {
+            await addMapsToScene([{ name: mapId, folder: null }]);
+        }
     };
 
     const handleUpload = async (results: MapUploadCompleteResult[]) => {
         if (results.length === 0) return;
-        await addMapsToScene(results.map((r) => r.filename));
+        await addMapsToScene(
+            results.map((r) => ({
+                name: r.filename,
+                folder: r.folder ?? null,
+            }))
+        );
     };
 
-    const handleSaveScene = async (name: string, isSaveAs: boolean = false) => {
+    const buildScenePayload = (
+        overrides: Partial<SceneType> = {}
+    ): SceneType => ({
+        ...scene,
+        ...overrides,
+        gridSettings: overrides.gridSettings || scene.gridSettings || {
+            showGrid: true,
+            gridSize: 50,
+        },
+        initiativeOrder: overrides.initiativeOrder ?? scene.initiativeOrder ?? [],
+        encounterHistory: overrides.encounterHistory ?? scene.encounterHistory ?? [],
+        showCurrentPlayer: overrides.showCurrentPlayer ?? scene.showCurrentPlayer ?? true,
+        aoeMarkers: overrides.aoeMarkers ?? scene.aoeMarkers ?? [],
+        fogOfWar: overrides.fogOfWar ?? scene.fogOfWar ?? [],
+        images: overrides.images ?? scene.images ?? [],
+        tableDisplay: overrides.tableDisplay ?? scene.tableDisplay,
+    });
+
+    const handleSaveScene = async (
+        name: string,
+        isSaveAs: boolean = false,
+        folder?: string | null
+    ) => {
+        if (!isSaveAs && (!scene.id || scene.id === 'default')) {
+            setIsSaveSceneOpen(true);
+            return;
+        }
+
         try {
-            const timestamp = new Date().toLocaleString();
-            const sceneToSave = {
-                ...scene,
-                name: isSaveAs ? `${name} (${timestamp})` : scene.name,
-                id: isSaveAs ? Date.now().toString() : scene.id,
-                gridSettings: scene.gridSettings || {
-                    showGrid: true,
-                    gridSize: 50
-                },
-                initiativeOrder: scene.initiativeOrder || [],
-                encounterHistory: scene.encounterHistory || [],
-                showCurrentPlayer: scene.showCurrentPlayer ?? true,
-                aoeMarkers: scene.aoeMarkers || [],
-                fogOfWar: scene.fogOfWar || []
-            };
+            const sceneToSave = buildScenePayload(
+                isSaveAs
+                    ? {
+                          name,
+                          folder: folder || undefined,
+                      }
+                    : { name: scene.name }
+            );
 
             const API_BASE_URL = getApiUrl();
-            const endpoint = isSaveAs ? `${API_BASE_URL}/scenes/save` : `${API_BASE_URL}/scenes/${scene.id}`;
+            const endpoint = isSaveAs
+                ? `${API_BASE_URL}/scenes/save`
+                : `${API_BASE_URL}/scenes/${scene.id}`;
             const method = isSaveAs ? 'POST' : 'PUT';
 
             const response = await fetch(endpoint, {
                 method,
                 headers: {
                     'Content-Type': 'application/json',
+                    ...authService.getAuthHeader(),
                 },
                 body: JSON.stringify(sceneToSave),
             });
+
+            if (response.status === 404 && !isSaveAs) {
+                setIsSaveSceneOpen(true);
+                toast({
+                    title: 'Scene not in library',
+                    description: 'Choose a name to save this scene as a new library entry.',
+                    duration: 4000,
+                });
+                return;
+            }
 
             if (!response.ok) {
                 throw new Error('Failed to save scene');
             }
 
-            setScene(sceneToSave);
+            let savedScene = sceneToSave;
+            if (isSaveAs) {
+                const result = await response.json();
+                savedScene = {
+                    ...sceneToSave,
+                    id: result.id || sceneToSave.id,
+                    name: result.name || sceneToSave.name,
+                };
+            }
+
+            setScene(savedScene);
             toast({
-                title: "Scene Saved",
-                description: `Scene "${sceneToSave.name}" ${isSaveAs ? 'saved' : 'updated'} at ${timestamp}`,
+                title: 'Scene Saved',
+                description: isSaveAs
+                    ? `Saved "${savedScene.name}" to the library`
+                    : `Updated "${savedScene.name}"`,
                 duration: 3000,
             });
             setIsSaveSceneOpen(false);
         } catch (error) {
             console.error('Error saving scene:', error);
             toast({
-                title: "Error",
-                description: "Failed to save scene. Please try again.",
-                variant: "destructive",
-                duration: 3000,
-            });
-        }
-    };
-
-    const handleLoadScene = async () => {
-        try {
-            const API_BASE_URL = getApiUrl();
-            const response = await fetch(`${API_BASE_URL}/scenes/list`, {
-                method: 'GET',
-            });
-
-            if (!response.ok) {
-                throw new Error('Failed to load scenes');
-            }
-
-            const scenes = await response.json();
-            const scenesWithDefaults = scenes.map((scene: Partial<SceneType>) => ({
-                ...scene,
-                gridSettings: scene.gridSettings || {
-                    showGrid: true,
-                    gridSize: 50
-                },
-                initiativeOrder: scene.initiativeOrder || [],
-                encounterHistory: scene.encounterHistory || [],
-                showCurrentPlayer: scene.showCurrentPlayer ?? true,
-                aoeMarkers: scene.aoeMarkers || [],
-                fogOfWar: scene.fogOfWar || []
-            }));
-            setSavedScenes(scenesWithDefaults);
-            setIsLoadSceneOpen(true);
-        } catch (error) {
-            console.error('Error loading scenes:', error);
-            toast({
-                title: "Error",
-                description: "Failed to load scenes. Please try again.",
-                variant: "destructive",
+                title: 'Error',
+                description: 'Failed to save scene. Please try again.',
+                variant: 'destructive',
                 duration: 3000,
             });
         }
@@ -549,6 +836,9 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
             const API_BASE_URL = getApiUrl();
             const response = await fetch(`${API_BASE_URL}/scenes/load/${loadedScene.id}`, {
                 method: 'GET',
+                headers: {
+                    ...authService.getAuthHeader(),
+                },
             });
 
             if (!response.ok) {
@@ -556,32 +846,35 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
             }
 
             const sceneData = await response.json();
-            const sceneWithDefaults = {
+            const sceneWithDefaults = buildScenePayload({
                 ...sceneData,
                 gridSettings: sceneData.gridSettings || {
                     showGrid: true,
-                    gridSize: 50
+                    gridSize: 50,
                 },
                 initiativeOrder: sceneData.initiativeOrder || [],
                 encounterHistory: sceneData.encounterHistory || [],
                 showCurrentPlayer: sceneData.showCurrentPlayer ?? true,
                 aoeMarkers: sceneData.aoeMarkers || [],
-                fogOfWar: sceneData.fogOfWar || []
-            };
+                fogOfWar: sceneData.fogOfWar || [],
+                images: sceneData.images || [],
+                sortOrder: sceneData.sortOrder,
+                folder: sceneData.folder,
+            });
             setScene(sceneWithDefaults);
             websocketService.sendSceneUpdate(sceneWithDefaults);
             toast({
-                title: "Scene Loaded",
-                description: "Scene loaded successfully",
+                title: 'Scene Loaded',
+                description: `"${sceneWithDefaults.name}" loaded`,
                 duration: 3000,
             });
-            setIsLoadSceneOpen(false);
+            setIsSceneManagementOpen(false);
         } catch (error) {
             console.error('Error loading scene:', error);
             toast({
-                title: "Error",
-                description: "Failed to load scene. Please try again.",
-                variant: "destructive",
+                title: 'Error',
+                description: 'Failed to load scene. Please try again.',
+                variant: 'destructive',
                 duration: 3000,
             });
         }
@@ -771,14 +1064,14 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         }
     };
 
-    const handleMapVisibilityToggle = (mapName: string) => {
+    const handleMapVisibilityToggle = (mapId: string) => {
         const updatedScene = {
             ...scene,
-            maps: scene.maps.map(m =>
-                m.name === mapName
+            maps: scene.maps.map((m) =>
+                mapKeyOf(m) === mapId
                     ? { ...m, data: { ...m.data, isHidden: !m.data.isHidden } }
                     : m
-            )
+            ),
         };
         setScene(updatedScene);
         websocketService.sendSceneUpdate(updatedScene);
@@ -793,11 +1086,16 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         websocketService.sendSceneUpdate(updatedScene);
     };
 
-    const handleDeleteMap = (mapName: string) => {
+    const handleDeleteMap = (mapId: string) => {
+        // Scene detach only — library files + .ai_layers.json stay so re-add restores layers.
+        const removeKeys = collectSubtreeKeys(mapId, scene.maps);
         const updatedScene = {
             ...scene,
-            maps: scene.maps.filter(m => m.name !== mapName),
-            activeMapId: scene.activeMapId === mapName ? null : scene.activeMapId
+            maps: scene.maps.filter((m) => !removeKeys.has(mapKeyOf(m))),
+            activeMapId:
+                scene.activeMapId && removeKeys.has(scene.activeMapId)
+                    ? null
+                    : scene.activeMapId,
         };
         setScene(updatedScene);
         websocketService.sendSceneUpdate(updatedScene);
@@ -1030,35 +1328,45 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         try {
             // Fetch all available maps
             const API_BASE_URL = getApiUrl();
-            const response = await fetch(`${API_BASE_URL}/maps/list`);
+            const response = await fetch(`${API_BASE_URL}/maps/list`, {
+                headers: { ...authService.getAuthHeader() },
+            });
             if (!response.ok) throw new Error('Failed to load maps');
 
             const data = await response.json();
             const availableMaps = data.maps || [];
 
-            // Only update existing maps with folder information, don't add new ones
-            const updatedMaps = scene.maps.map(currentMap => {
-                const matchingMap = availableMaps.find((m: { name: string, folder?: string }) =>
-                    m.name === currentMap.name
+            // Prefer exact folder+name match; fall back to unique name match for legacy refs
+            const updatedMaps = scene.maps.map((currentMap) => {
+                const exact = availableMaps.find((m: MapIdentity) =>
+                    sameMap(m, currentMap)
                 );
-
-                if (matchingMap) {
-                    return {
-                        ...currentMap,
-                        folder: matchingMap.folder
-                    };
+                if (exact) {
+                    return { ...currentMap, folder: exact.folder ?? undefined };
+                }
+                const byName = availableMaps.filter(
+                    (m: MapIdentity) => m.name === currentMap.name
+                );
+                if (byName.length === 1) {
+                    return { ...currentMap, folder: byName[0].folder ?? undefined };
                 }
                 return currentMap;
             });
 
-            // Remove maps that no longer exist on the backend
-            const finalMaps = updatedMaps.filter(map =>
-                availableMaps.some((m: { name: string }) => m.name === map.name)
+            const finalMaps = updatedMaps.filter((map) =>
+                availableMaps.some(
+                    (m: MapIdentity) =>
+                        sameMap(m, map) ||
+                        (m.name === map.name &&
+                            availableMaps.filter((x: MapIdentity) => x.name === map.name)
+                                .length === 1)
+                )
             );
 
             const updatedScene = {
                 ...scene,
-                maps: finalMaps
+                maps: finalMaps,
+                activeMapId: normalizeActiveMapId(scene.activeMapId, finalMaps),
             };
 
             setScene(updatedScene);
@@ -1080,74 +1388,61 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         }
     };
 
-    // Add a new function to handle map renaming and reference updates
-    const handleMapRename = async (oldName: string, newName: string) => {
-        console.log(`Handling map rename from "${oldName}" to "${newName}" in scene component`);
+    // Handle map renaming and reference updates (oldKey/newKey are mapKey strings)
+    const handleMapRename = async (oldKey: string, newKey: string) => {
+        console.log(`Handling map rename from "${oldKey}" to "${newKey}" in scene component`);
 
-        // Check if the map exists in the current scene
-        if (scene.maps.some(m => m.name === oldName)) {
-            console.log(`Updating references from "${oldName}" to "${newName}" in current scene`);
-
+        if (scene.maps.some((m) => mapKeyOf(m) === oldKey || m.name === oldKey)) {
             try {
-                // Update maps array
-                const updatedMaps = scene.maps.map(map => {
-                    if (map.name === oldName) {
-                        console.log(`Found map to rename: ${map.name}`);
-                        return {
-                            ...map,
-                            name: newName
-                        };
+                const updatedMaps = scene.maps.map((map) => {
+                    if (mapKeyOf(map) === oldKey || map.name === oldKey) {
+                        const slash = newKey.lastIndexOf('/');
+                        if (slash > 0) {
+                            return {
+                                ...map,
+                                folder: newKey.slice(0, slash),
+                                name: newKey.slice(slash + 1),
+                            };
+                        }
+                        return { ...map, folder: undefined, name: newKey };
                     }
                     return map;
                 });
 
-                // Update activeMapId if necessary
-                const updatedActiveMapId = scene.activeMapId === oldName
-                    ? newName
-                    : scene.activeMapId;
+                const updatedActiveMapId =
+                    scene.activeMapId === oldKey || scene.activeMapId === oldKey.split('/').pop()
+                        ? newKey
+                        : normalizeActiveMapId(scene.activeMapId, updatedMaps);
 
-                console.log(`Updated maps:`, updatedMaps);
-                console.log(`Updated activeMapId: ${updatedActiveMapId}`);
-
-                // Create updated scene with a unique timestamp to ensure it's seen as a new update
                 const updatedScene = {
                     ...scene,
                     maps: updatedMaps,
                     activeMapId: updatedActiveMapId,
-                    _lastUpdated: Date.now() // Add timestamp to force update
+                    _lastUpdated: Date.now(),
                 };
 
-                // Update scene state and broadcast changes
                 setScene(updatedScene);
-
-                // Wait before sending websocket update to ensure state is updated
-                await new Promise(resolve => setTimeout(resolve, 50));
-
-                // Send websocket update
+                await new Promise((resolve) => setTimeout(resolve, 50));
                 websocketService.sendSceneUpdate(updatedScene);
 
-                // Mark this scene as having a pending rename operation
-                const pendingRename = { oldName, newName, timestamp: Date.now() };
+                const pendingRename = { oldName: oldKey, newName: newKey, timestamp: Date.now() };
                 console.log(`Setting pending rename operation:`, pendingRename);
 
-                // Add a safety delay to prevent race conditions with other components
                 setTimeout(() => {
-                    // Check if the scene still has the updated map
                     const currentMaps = scene.maps || [];
-                    const hasUpdatedMap = currentMaps.some(m => m.name === newName);
-                    const stillHasOldMap = currentMaps.some(m => m.name === oldName);
+                    const hasUpdatedMap = currentMaps.some((m) => mapKeyOf(m) === newKey);
+                    const stillHasOldMap = currentMaps.some((m) => mapKeyOf(m) === oldKey);
 
                     if (!hasUpdatedMap && stillHasOldMap) {
-                        console.log("Re-applying map rename - scene has reverted to old state");
-                        // If scene reverted, apply the update again
+                        console.log('Re-applying map rename - scene has reverted to old state');
                         setScene(updatedScene);
                         websocketService.sendSceneUpdate(updatedScene);
                     }
                 }, 500);
 
                 toast({
-                    title: "Map References Updated",
-                    description: `Updated references to map "${newName}" in the current scene`,
+                    title: 'Map References Updated',
+                    description: `Updated references to map "${newKey.split('/').pop()}" in the current scene`,
                     duration: 3000,
                 });
             } catch (error) {
@@ -1160,7 +1455,7 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                 });
             }
         } else {
-            console.log(`Map "${oldName}" not found in current scene - no updates needed`);
+            console.log(`Map "${oldKey}" not found in current scene - no updates needed`);
         }
     };
 
@@ -1524,17 +1819,39 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                 )}
                 {/* Maps Container - Allow individual map z-indices based on their order */}
                 <div className={cn('absolute inset-0', isToolCaptureMode && 'pointer-events-none')}>
-                    {scene.maps && scene.maps
+                    {scene.maps && (() => {
+                        const byKey = mapsByKeyMap(scene.maps);
+                        return scene.maps
                         .filter(map => !hideInvisibleMaps || !map.data.isHidden)
                         .map((map, index) => {
                             // Calculate z-index: active map gets highest, others get normal stacking
-                            const isActive = map.name === scene.activeMapId;
+                            const mapId = mapKeyOf(map);
+                            const isActive =
+                                mapId === scene.activeMapId ||
+                                map.name === scene.activeMapId;
                             const baseZIndex = (scene.maps?.length || 0) - index;
                             const zIndex = isActive ? (scene.maps?.length || 0) + 1 : baseZIndex;
+                            const draftForMap =
+                                mapAiDraft && mapAiDraft.mapKey === mapId
+                                    ? mapAiDraft
+                                    : null;
+                            const parent =
+                                map.parentMapKey
+                                    ? byKey.get(map.parentMapKey)
+                                    : undefined;
+                            const parentWorld =
+                                parent
+                                    ? resolveWorldTransform(
+                                          parent,
+                                          byKey,
+                                          scene.gridSettings,
+                                          displayScale
+                                      )
+                                    : null;
 
                             return (
                                 <Map
-                                    key={map.name}
+                                    key={`${mapId}:${mapArtRevision}`}
                                     map={map}
                                     isActive={isActive}
                                     onUpdate={handleMapUpdate}
@@ -1543,9 +1860,17 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                                     scale={displayScale}
                                     gridSettings={scene.gridSettings}
                                     onOpenAoEPalette={handleOpenAoEPalette}
+                                    aiDraftUrl={
+                                        draftForMap
+                                            ? draftPreviewUrl(draftForMap.draftId)
+                                            : null
+                                    }
+                                    showAiDraft={Boolean(draftForMap && showAiDraft)}
+                                    parentWorld={parentWorld}
                                 />
                             );
-                        })}
+                        });
+                    })()}
                 </div>
 
                 <NightModeOverlay
@@ -1818,6 +2143,7 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
             {showInitiative && (
                 <div className="!z-[9999]">
                     <InitiativeSidebar
+                        ref={initiativeSidebarRef}
                         isAdmin={isAdmin}
                         entries={scene.initiativeOrder}
                         encounterHistory={scene.encounterHistory || []}
@@ -1825,6 +2151,8 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                         showCurrentPlayer={scene.showCurrentPlayer}
                         onToggleCurrentPlayer={handleToggleCurrentPlayer}
                         onClose={() => setShowInitiative(false)}
+                        showEnemyStatBlock={showEnemyStatBlock}
+                        onCloseEnemyStatBlock={() => setShowEnemyStatBlock(false)}
                         placingEntryId={placingEntryId}
                         onStartPlaceEntry={handleStartPlaceEntry}
                         onClearEntryPosition={handleClearEntryPosition}
@@ -1855,6 +2183,18 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                                     <Settings className="h-4 w-4 text-muted-foreground" />
                                     <span className="text-xs font-medium text-foreground">Scene</span>
                                 </div>
+                                <p
+                                    className="px-2 pb-1 text-[11px] text-muted-foreground truncate"
+                                    title={
+                                        !scene.id || scene.id === 'default'
+                                            ? 'Unsaved'
+                                            : scene.name
+                                    }
+                                >
+                                    {!scene.id || scene.id === 'default'
+                                        ? 'Unsaved'
+                                        : scene.name}
+                                </p>
                                 <div className="space-y-1 mt-1">
                                     <DropdownMenuItem
                                         className="text-xs cursor-pointer"
@@ -1906,6 +2246,96 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                                     <ExternalLink className="h-4 w-4 mr-2" />
                                     Open Initiative Page
                                 </DropdownMenuItem>
+                                <DropdownMenuItem
+                                    className="text-xs cursor-pointer"
+                                    onClick={() => window.open('/table', '_blank')}
+                                >
+                                    <ExternalLink className="h-4 w-4 mr-2" />
+                                    Open Table Hub
+                                </DropdownMenuItem>
+                                {isAdmin && (
+                                    <>
+                                        <DropdownMenuItem
+                                            className="text-xs cursor-pointer"
+                                            onClick={() => setIsTableHandoutOpen(true)}
+                                        >
+                                            <ImageIcon className="h-4 w-4 mr-2" />
+                                            Push Handout to Table
+                                        </DropdownMenuItem>
+                                        {scene.tableDisplay?.handout && (
+                                            <DropdownMenuItem
+                                                className="text-xs cursor-pointer"
+                                                onClick={() => {
+                                                    const updatedScene = {
+                                                        ...scene,
+                                                        tableDisplay: {
+                                                            ...scene.tableDisplay,
+                                                            handout: null,
+                                                        },
+                                                    };
+                                                    setScene(updatedScene);
+                                                    websocketService.sendSceneUpdate(
+                                                        updatedScene
+                                                    );
+                                                    toast({
+                                                        title: 'Handout cleared',
+                                                        description:
+                                                            'Table hub handout removed',
+                                                    });
+                                                }}
+                                            >
+                                                <EyeOff className="h-4 w-4 mr-2" />
+                                                Clear Table Handout
+                                            </DropdownMenuItem>
+                                        )}
+                                        <DropdownMenuItem
+                                            className="text-xs cursor-pointer"
+                                            onClick={() => {
+                                                const next = !(
+                                                    scene.tableDisplay
+                                                        ?.autoShowMonsterArt ?? false
+                                                );
+                                                const updatedScene = {
+                                                    ...scene,
+                                                    tableDisplay: {
+                                                        ...scene.tableDisplay,
+                                                        autoShowMonsterArt: next,
+                                                    },
+                                                };
+                                                setScene(updatedScene);
+                                                websocketService.sendSceneUpdate(
+                                                    updatedScene
+                                                );
+                                                toast({
+                                                    title: next
+                                                        ? 'Auto monster art on'
+                                                        : 'Auto monster art off',
+                                                    description: next
+                                                        ? 'Table hub shows art on enemy turns'
+                                                        : 'Table hub will not auto-show monster art',
+                                                });
+                                            }}
+                                        >
+                                            <ImageIcon className="h-4 w-4 mr-2" />
+                                            {scene.tableDisplay?.autoShowMonsterArt
+                                                ? 'Disable Auto Monster Art'
+                                                : 'Enable Auto Monster Art'}
+                                        </DropdownMenuItem>
+                                    </>
+                                )}
+                                {isAdmin && (
+                                    <DropdownMenuItem
+                                        className="text-xs cursor-pointer"
+                                        onClick={() =>
+                                            setShowEnemyStatBlock(!showEnemyStatBlock)
+                                        }
+                                    >
+                                        <Skull className="h-4 w-4 mr-2" />
+                                        {showEnemyStatBlock
+                                            ? 'Hide Enemy Stat Block'
+                                            : 'Show Enemy Stat Block'}
+                                    </DropdownMenuItem>
+                                )}
                                 <DropdownMenuItem
                                     className="text-xs cursor-pointer"
                                     onClick={handleToggleViewerBlank}
@@ -2000,6 +2430,13 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                                         </DropdownMenuItem>
                                         <DropdownMenuItem
                                             className="text-xs cursor-pointer"
+                                            onClick={() => setIsEncounterGeneratorOpen(true)}
+                                        >
+                                            <Dices className="h-4 w-4 mr-2" />
+                                            Encounter Generator
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                            className="text-xs cursor-pointer"
                                             onClick={logout}
                                         >
                                             <Users className="h-4 w-4 mr-2" />
@@ -2039,14 +2476,10 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                 isOpen={isSaveSceneOpen}
                 onClose={() => setIsSaveSceneOpen(false)}
                 onSave={handleSaveScene}
-                currentName={scene.name}
-            />
-
-            <LoadSceneDialog
-                isOpen={isLoadSceneOpen}
-                onClose={() => setIsLoadSceneOpen(false)}
-                onLoad={handleSceneLoad}
-                savedScenes={savedScenes}
+                currentName={
+                    !scene.id || scene.id === 'default' ? '' : scene.name
+                }
+                currentFolder={scene.folder}
             />
 
             <SceneOperationStatusDialog
@@ -2062,6 +2495,9 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                 onClose={() => setIsSceneManagementOpen(false)}
                 onLoad={handleSceneLoad}
                 currentScene={scene}
+                onCurrentSceneImagesChange={(images) =>
+                    setScene((prev) => ({ ...prev, images }))
+                }
             />
 
             {/* Tool dock */}
@@ -2076,6 +2512,20 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                                 active: showInitiative,
                                 onClick: () => setShowInitiative(!showInitiative),
                             },
+                            ...(isAdmin
+                                ? [
+                                      {
+                                          id: 'enemy-stat-block',
+                                          label: showEnemyStatBlock
+                                              ? 'Hide enemy stats'
+                                              : 'Show enemy stats',
+                                          icon: <Skull className="h-4 w-4" />,
+                                          active: showEnemyStatBlock,
+                                          onClick: () =>
+                                              setShowEnemyStatBlock(!showEnemyStatBlock),
+                                      },
+                                  ]
+                                : []),
                             {
                                 id: 'maps',
                                 label: showMapList ? 'Hide maps' : 'Show maps',
@@ -2105,6 +2555,20 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                                 onClick: () =>
                                     setIsFogOfWarPaletteOpen(!isFogOfWarPaletteOpen),
                             },
+                            ...(comfyEnabled
+                                ? [
+                                      {
+                                          id: 'ai-inpaint',
+                                          label: isAiInpaintOpen
+                                              ? 'Hide AI inpaint'
+                                              : 'AI inpaint',
+                                          icon: <Sparkles className="h-4 w-4" />,
+                                          active: isAiInpaintOpen,
+                                          onClick: () =>
+                                              setIsAiInpaintOpen(!isAiInpaintOpen),
+                                      },
+                                  ]
+                                : []),
                             {
                                 id: 'layout',
                                 label: isCleanLayout ? 'Full layout' : 'Clean layout',
@@ -2166,6 +2630,71 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
             />
 
             {/* Fog of War Palette Component */}
+            {!isViewerMode && isAiInpaintOpen && (
+                <MapInpaintTool
+                    isOpen={isAiInpaintOpen}
+                    onClose={() => setIsAiInpaintOpen(false)}
+                    maps={scene.maps ?? []}
+                    activeMapId={scene.activeMapId}
+                    gridSettings={scene.gridSettings}
+                    playAreaRef={playAreaRef}
+                    onDraftReady={(draft) => {
+                        setMapAiDraft({
+                            draftId: draft.draftId,
+                            mapKey: draft.mapKey,
+                            previewUrl: draft.previewUrl,
+                            prompt: draft.prompt,
+                        });
+                        setShowAiDraft(true);
+                    }}
+                />
+            )}
+
+            {!isViewerMode && mapAiDraft && (
+                <MapAiDraftBar
+                    draft={mapAiDraft}
+                    showDraft={showAiDraft}
+                    onToggleShowDraft={() => setShowAiDraft((v) => !v)}
+                    onCleared={() => setMapAiDraft(null)}
+                    onAccepted={(layer: AiAcceptLayerResult) => {
+                        setMapAiDraft(null);
+                        const folder = layer.folder || null;
+                        const layerMap: MapData = {
+                            name: layer.name,
+                            folder: folder || undefined,
+                            parentMapKey: layer.parentMapKey,
+                            data: {
+                                position: {
+                                    x: layer.relative?.x ?? 0,
+                                    y: layer.relative?.y ?? 0,
+                                },
+                                useGridCoordinates: false,
+                                useGridScaling: false,
+                                scale: layer.relative?.scale ?? 1,
+                                rotation: layer.relative?.rotation ?? 0,
+                                isHidden: false,
+                            },
+                        };
+                        setScene((prev) => {
+                            if (prev.maps.some((m) => mapKeyOf(m) === mapKeyOf(layerMap))) {
+                                return prev;
+                            }
+                            const nextMaps = insertLayersNearParents(prev.maps, [
+                                layerMap,
+                            ]);
+                            const updatedScene = {
+                                ...prev,
+                                maps: nextMaps,
+                                activeMapId: mapKeyOf(layerMap),
+                            };
+                            websocketService.sendSceneUpdate(updatedScene);
+                            return updatedScene;
+                        });
+                        setMapArtRevision((n) => n + 1);
+                    }}
+                />
+            )}
+
             <FogOfWarPalette
                 isOpen={isFogOfWarPaletteOpen}
                 onClose={() => setIsFogOfWarPaletteOpen(false)}
@@ -2229,6 +2758,45 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
             <MonsterManagementDialog
                 isOpen={isMonsterManagementOpen}
                 onClose={() => setIsMonsterManagementOpen(false)}
+            />
+            <EncounterGeneratorDialog
+                isOpen={isEncounterGeneratorOpen}
+                onClose={() => setIsEncounterGeneratorOpen(false)}
+                onAddToInitiative={(monsters) => {
+                    const payload = monsters.map((m) => ({
+                        name: m.name,
+                        initiative: m.initiative,
+                        hp: m.hp,
+                        monsterName: m.name,
+                    }));
+                    const wasOpen = showInitiative;
+                    setShowInitiative(true);
+                    setIsEncounterGeneratorOpen(false);
+                    const push = () => initiativeSidebarRef.current?.addEntries(payload);
+                    if (wasOpen) {
+                        push();
+                    } else {
+                        // Wait for sidebar mount when opening from closed state
+                        window.setTimeout(push, 50);
+                    }
+                }}
+            />
+
+            <TableHandoutDialog
+                open={isTableHandoutOpen}
+                onOpenChange={setIsTableHandoutOpen}
+                sceneImages={scene.images ?? []}
+                onPush={(handout) => {
+                    const updatedScene = {
+                        ...scene,
+                        tableDisplay: {
+                            ...scene.tableDisplay,
+                            handout,
+                        },
+                    };
+                    setScene(updatedScene);
+                    websocketService.sendSceneUpdate(updatedScene);
+                }}
             />
 
         </div>

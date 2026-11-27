@@ -63,6 +63,7 @@ A modern, local web-based virtual tabletop for in-person D&D sessions with a phy
 - **Bulk enemy add** with rolled HP and initiative from dice expressions (e.g. `3d8+10`, `+3`)
 - **Encounter history** log for combat events (adds, kills, turn changes, etc.)
 - **Dedicated `/initiative` page** for a table-side display: active turn hero, next up, auto-scrolling list
+- **Player `/table` hub** for a large touch / signage display: initiative, End Turn, fullscreen (Firefox/Android), DM-pushed handouts, optional auto monster art on turn — does not cover the map `/viewer`
 - **Current-turn indicator** overlay on the main viewer when enabled
 
 ### Area of effect and tools
@@ -81,8 +82,20 @@ A modern, local web-based virtual tabletop for in-person D&D sessions with a phy
 - **Sign-in** with JWT-based API auth; **admin** vs **viewer** roles
 - **Campaigns** with membership; per-campaign **diary**, **markdown notes**, and **image gallery**
 - **Tavern** tab: optional in-world business tracking (valuation, tendays, upgrades, ledger)—see campaign diary
-- **Monster** library helpers for reference material tied to the backend
+- **Monster** library from **local JSON**, optional **Aurora**, and optional **FC5** (filter tabs in initiative and monster management); spellcasting / spell slots; add-from-library into initiative; optional **monster art** for the table hub (upload, right-click **Fetch monster art** from D&D Beyond in initiative, or BYO `scripts/fetch_ddb_monster_art.py`)
+- **Player portraits** under `storage/maps/<folder>/portraits/` — right-click a player in initiative → **Set portrait** / **Auto-match portrait** (filename vs player name); auto-applied when adding a player if a match exists (excluded from the map library)
+- **Enemy combat stat block** for the current/selected enemy, with click-to-**roll attacks** (to-hit and damage parsed from action text)
 - **Backup** endpoints for exporting / restoring campaign-related data (admin)
+
+### Content licensing (Aurora / game text)
+
+SpellTable does **not** ship Wizards of the Coast, Aurora Builder, or Fight Club 5e game text in this repository or in the default Docker image. Optional personal catalogs:
+
+- **Aurora** (`AURORA_ELEMENTS_ROOT`): spell autocomplete + Companion/custom Monster library via a gitignored `docker-compose.aurora.yml` (see `docker-compose.aurora.example.yml`). Official Aurora packs do not include the full Monster Manual.
+- **Fight Club 5e** (`FC5_ROOT`, e.g. `storage/data/fc5`): large XML bestiary (e.g. Complete Compendium). Gitignored; `run.sh` wires it for local demo when present.
+- **D&D Beyond monster art** (optional, BYO): offline `python scripts/fetch_ddb_monster_art.py`, or admin on-demand preview/apply via initiative context menu (`POST /monsters/art/preview|apply`). Personal use only; viewers/table hub never scrape DDB.
+
+Public clones work without either. This project is not affiliated with Wizards of the Coast.
 
 ### Planned / roadmap ideas
 
@@ -99,6 +112,7 @@ A modern, local web-based virtual tabletop for in-person D&D sessions with a phy
 - [x] Initiative tracker with live updates, HP, encounter history, and bulk enemy add
 - [x] Combatant tokens with grid snap and footprint sizes
 - [x] Dedicated `/initiative` viewer page with health pips
+- [x] Player `/table` hub (initiative, handouts, fullscreen, End Turn)
 - [x] Admin and player views with Socket.IO sync
 - [x] AoE markers with rotation, staged reveal, and animated effects
 - [x] Gameboard tools: measure, ripple, lightning, shake, night mode, viewer blank
@@ -111,6 +125,8 @@ A modern, local web-based virtual tabletop for in-person D&D sessions with a phy
 - [x] SQLite database (configurable via `DATABASE_URL`) for users, campaigns, tavern state, etc.
 - [x] Authentication and user management (admin-created accounts)
 - [x] Campaign diary, notes, images, and tavern mechanics
+- [x] Monster library (local JSON + optional Aurora/FC5 catalogs)
+- [x] Enemy combat stat block with attack rolls
 - [x] Docker Compose layout for local or server deployment
 
 Enhancements in progress or planned include UI polish for touch tables and the items listed under [Planned](#planned--roadmap-ideas).
@@ -132,14 +148,24 @@ Enhancements in progress or planned include UI polish for touch tables and the i
    cd spelltable
    ```
 
-2. Start backend and frontend (see `run.sh`; it installs frontend deps and runs both processes):
+2. **Migrate existing data** (once, if upgrading from the old layout with `maps/`, `backend/maps/`, `data/`, etc.):
+
+   ```bash
+   chmod +x scripts/migrate-to-storage.sh
+   ./scripts/migrate-to-storage.sh
+   # optional after verifying: ./scripts/migrate-to-storage.sh --cleanup
+   ```
+
+   Fresh clones can skip this and use `./setup-volumes.sh` (or let the backend create `storage/` on first run).
+
+3. Start backend and frontend (see `run.sh`; it installs frontend deps and runs both processes):
 
    ```bash
    chmod +x run.sh   # once
    ./run.sh
    ```
 
-3. **First-time database seed** (creates default users and sample campaigns). From another terminal, with dependencies installed:
+4. **First-time database seed** (creates default users and sample campaigns). From another terminal, with dependencies installed:
 
    ```bash
    cd backend
@@ -154,7 +180,7 @@ Enhancements in progress or planned include UI polish for touch tables and the i
    | `admin`  | `admin123` | Admin  |
    | `viewer` | `viewer123`| Viewer |
 
-4. Open the app:
+5. Open the app:
 
    | URL | Purpose |
    |-----|---------|
@@ -163,9 +189,10 @@ Enhancements in progress or planned include UI polish for touch tables and the i
    | [http://localhost:3000/viewer](http://localhost:3000/viewer) | Player display |
    | [http://localhost:3000/viewer/campaigns](http://localhost:3000/viewer/campaigns) | Campaign diary, notes, images, tavern (signed in) |
    | [http://localhost:3000/initiative](http://localhost:3000/initiative) | Initiative-only page |
+   | [http://localhost:3000/table](http://localhost:3000/table) | Player table hub (viewer login; initiative + handouts) |
    | [http://localhost:8010](http://localhost:8010) | Backend API (`/health`, `/docs`) |
 
-**Tip:** Keep the admin UI on the DM machine, `/viewer` on the table display, and optionally `/initiative` on a second screen for turn order.
+**Tip:** Keep the admin UI on the DM machine, `/viewer` on the map display, and `/table` on a secondary 55″ touch / Android Firefox signage screen (Fullscreen button in-page). `/initiative` remains a thin turn-order fallback.
 
 ### Manual setup
 
@@ -187,8 +214,11 @@ pnpm run dev
 
 ### Data and environment
 
-- **Database**: By default SQLite lives at `data/spelltable.db` (repo root). Override with `DATABASE_URL` if you use another database supported by SQLAlchemy.
-- **Docker**: `docker-compose.yml` mounts `./data`, `./maps`, `./scenes`, `./sounds`, `./campaign_images`, `./monsters`, and `./logs` into the backend—create these directories or rely on Compose as needed.
+- **Storage root**: all user data lives under `storage/` (`maps`, `scenes`, `sounds`, `campaign_images`, `monsters`, `data`, `logs`). Override with `STORAGE_ROOT` if needed.
+- **Database**: By default SQLite is `storage/data/spelltable.db`. Override with `DATABASE_URL` for another SQLAlchemy-supported database.
+- **Docker**: `docker-compose.yml` mounts `./storage:/app/storage` (and sets `STORAGE_ROOT=/app/storage`).
+- **Migration**: upgrading installs should run `./scripts/migrate-to-storage.sh` once before starting the new layout.
+- **Optional Aurora catalog**: copy `docker-compose.aurora.example.yml` → `docker-compose.aurora.yml` (gitignored), point the volume at your Aurora XML, then `docker compose -f docker-compose.yml -f docker-compose.aurora.yml up -d --build`.
 
 ## Development
 
@@ -208,7 +238,8 @@ spelltable/
 ├── LICENSE.md
 ├── run.sh
 ├── docker-compose.yml
-├── data/                    # SQLite DB (default path); gitignored
+├── scripts/migrate-to-storage.sh
+├── storage/                 # user data (gitignored); maps, scenes, DB, …
 ├── screenshots/
 ├── backend/
 │   ├── main.py              # App factory and route registration
@@ -216,8 +247,8 @@ spelltable/
 │   ├── app/
 │   │   ├── core/            # config, database, auth, logging
 │   │   ├── models/          # SQLAlchemy / Pydantic models
-│   │   └── routes/          # auth, campaigns, scenes, maps, audio, websocket, …
-│   ├── maps/ scenes/ sounds/
+│   │   ├── routes/          # auth, campaigns, scenes, maps, audio, websocket, …
+│   │   └── services/        # monsters, Aurora/FC5 catalogs, hit dice
 │   ├── pyproject.toml
 │   └── Dockerfile
 ├── frontend/
@@ -244,10 +275,10 @@ Stacking is ordered roughly as: map layers (by list order), then active map boos
 ```bash
 cd backend
 uv sync --extra dev
-ruff check .
-ruff format .
-mypy .
-pytest
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy .
+uv run pytest
 ```
 
 ### Frontend

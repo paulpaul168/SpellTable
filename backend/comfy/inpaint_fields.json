@@ -1,0 +1,10 @@
+{
+  "prompt": { "node": "6", "field": "text" },
+  "negative": { "node": "7", "field": "text" },
+  "seed": { "node": "25", "field": "noise_seed" },
+  "image": { "node": "40", "field": "image" },
+  "mask": { "node": "41", "field": "image" },
+  "width": { "node": "30", "field": "width" },
+  "height": { "node": "30", "field": "height" },
+  "denoise": { "node": "17", "field": "denoise" }
+}

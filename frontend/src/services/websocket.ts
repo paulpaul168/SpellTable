@@ -264,6 +264,11 @@ class WebSocketService {
         this.send({ type: 'scene_update', scene });
     }
 
+    /** Constrained turn advance for the player table hub (server mutates scene). */
+    sendTableAction(action: 'next_turn' | 'prev_turn') {
+        this.send({ type: 'table_action', action });
+    }
+
     reconnect() {
         if (this.ws) {
             this.closingIntentionally = true;

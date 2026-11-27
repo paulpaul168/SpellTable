@@ -7,6 +7,13 @@ import { cn } from '@/lib/utils';
 
 interface InitiativeViewerPanelProps {
     entries: InitiativeEntry[];
+    /** Larger type and touch targets for the 55" table hub. */
+    large?: boolean;
+    /** Highlight a tapped combatant (table hub media focus). */
+    selectedId?: string | null;
+    onSelectEntry?: (entry: InitiativeEntry) => void;
+    /** Override list max-height classes. */
+    listClassName?: string;
 }
 
 function scrollRowIntoListCenter(
@@ -81,6 +88,10 @@ function EnemyHealthDots({ entry }: { entry: InitiativeEntry }) {
 
 export const InitiativeViewerPanel: React.FC<InitiativeViewerPanelProps> = ({
     entries,
+    large = false,
+    selectedId = null,
+    onSelectEntry,
+    listClassName,
 }) => {
     const sorted = useMemo(() => sortByInitiative(entries), [entries]);
     const currentEntry = sorted.find((e) => e.isCurrentTurn);
@@ -143,19 +154,37 @@ export const InitiativeViewerPanel: React.FC<InitiativeViewerPanelProps> = ({
     }
 
     return (
-        <div className="flex w-full flex-col gap-4">
+        <div className={cn('flex w-full flex-col', large ? 'gap-5' : 'gap-4')}>
             {currentEntry && (
-                <div className="glass-panel rounded-xl px-6 py-5 lg:px-8 lg:py-6">
+                <div
+                    className={cn(
+                        'glass-panel rounded-xl',
+                        large ? 'px-8 py-6' : 'px-6 py-5 lg:px-8 lg:py-6'
+                    )}
+                >
                     <div className="flex flex-wrap items-center justify-between gap-4">
                         <div className="flex min-w-0 items-center gap-4">
-                            <div className="h-3 w-3 shrink-0 animate-pulse rounded-full bg-primary" />
+                            <div
+                                className={cn(
+                                    'shrink-0 animate-pulse rounded-full bg-primary',
+                                    large ? 'h-4 w-4' : 'h-3 w-3'
+                                )}
+                            />
                             <div className="min-w-0">
-                                <p className="text-sm font-medium text-muted-foreground">
+                                <p
+                                    className={cn(
+                                        'font-medium text-muted-foreground',
+                                        large ? 'text-base' : 'text-sm'
+                                    )}
+                                >
                                     Active turn · Initiative {currentEntry.initiative}
                                 </p>
                                 <p
                                     className={cn(
-                                        'truncate text-3xl font-bold tracking-tight lg:text-4xl',
+                                        'truncate font-bold tracking-tight',
+                                        large
+                                            ? 'text-4xl xl:text-5xl'
+                                            : 'text-3xl lg:text-4xl',
                                         currentEntry.isPlayer
                                             ? 'text-foreground'
                                             : 'text-red-200'
@@ -167,12 +196,18 @@ export const InitiativeViewerPanel: React.FC<InitiativeViewerPanelProps> = ({
                         </div>
                         {nextEntry && (
                             <div className="text-right">
-                                <p className="text-sm font-medium text-muted-foreground">
+                                <p
+                                    className={cn(
+                                        'font-medium text-muted-foreground',
+                                        large ? 'text-base' : 'text-sm'
+                                    )}
+                                >
                                     Next
                                 </p>
                                 <p
                                     className={cn(
-                                        'text-lg font-medium',
+                                        'font-medium',
+                                        large ? 'text-2xl' : 'text-lg',
                                         nextEntry.isPlayer
                                             ? 'text-foreground'
                                             : 'text-red-200'
@@ -188,57 +223,105 @@ export const InitiativeViewerPanel: React.FC<InitiativeViewerPanelProps> = ({
 
             <div
                 ref={listRef}
-                className="glass-panel glass-panel-scroll max-h-[min(70vh,32rem)] overflow-y-auto rounded-xl"
+                className={cn(
+                    'glass-panel glass-panel-scroll overflow-y-auto rounded-xl',
+                    listClassName ?? 'max-h-[min(70vh,32rem)]'
+                )}
                 role="list"
                 aria-label="Initiative order"
             >
                 <div className="divide-y divide-border/50">
-                    {sorted.map((entry, index) => (
-                        <div
-                            key={entry.id}
-                            ref={(el) =>
-                                assignCurrentRowRef(el, entry.isCurrentTurn)
-                            }
-                            role="listitem"
-                            className={cn(
-                                'flex items-center gap-3 border-l-2 px-4 py-3 transition-colors lg:gap-4 lg:px-5 lg:py-3.5',
-                                entry.isCurrentTurn
-                                    ? 'border-primary bg-accent/20'
-                                    : 'border-transparent',
-                                entry.isKilled && 'opacity-50'
-                            )}
-                        >
-                            <span className="w-8 shrink-0 text-sm font-medium tabular-nums text-muted-foreground">
-                                #{index + 1}
-                            </span>
-                            <span className="w-10 shrink-0 font-mono text-sm tabular-nums text-muted-foreground lg:w-12 lg:text-base">
-                                {entry.initiative}
-                            </span>
-                            <div className="flex min-w-0 flex-1 items-center gap-2">
-                                {entry.isCurrentTurn && (
-                                    <div className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-primary" />
+                    {sorted.map((entry, index) => {
+                        const isSelected = selectedId === entry.id;
+                        const interactive = Boolean(onSelectEntry);
+                        return (
+                            <div
+                                key={entry.id}
+                                ref={(el) =>
+                                    assignCurrentRowRef(el, entry.isCurrentTurn)
+                                }
+                                role={interactive ? 'button' : 'listitem'}
+                                tabIndex={interactive ? 0 : undefined}
+                                onClick={
+                                    interactive
+                                        ? () => onSelectEntry?.(entry)
+                                        : undefined
+                                }
+                                onKeyDown={
+                                    interactive
+                                        ? (e) => {
+                                              if (
+                                                  e.key === 'Enter' ||
+                                                  e.key === ' '
+                                              ) {
+                                                  e.preventDefault();
+                                                  onSelectEntry?.(entry);
+                                              }
+                                          }
+                                        : undefined
+                                }
+                                className={cn(
+                                    'flex items-center border-l-2 transition-colors',
+                                    large
+                                        ? 'gap-4 px-5 py-4 min-h-[3.5rem]'
+                                        : 'gap-3 px-4 py-3 lg:gap-4 lg:px-5 lg:py-3.5',
+                                    entry.isCurrentTurn
+                                        ? 'border-primary bg-accent/20'
+                                        : 'border-transparent',
+                                    isSelected &&
+                                        !entry.isCurrentTurn &&
+                                        'bg-accent/10',
+                                    isSelected && 'ring-1 ring-inset ring-primary/40',
+                                    entry.isKilled && 'opacity-50',
+                                    interactive &&
+                                        'cursor-pointer touch-manipulation active:bg-accent/30'
                                 )}
-                                {entry.isKilled && (
-                                    <Skull
-                                        className="h-4 w-4 shrink-0 text-muted-foreground"
-                                        aria-hidden
-                                    />
-                                )}
+                            >
                                 <span
                                     className={cn(
-                                        'truncate text-base font-medium lg:text-lg',
-                                        entry.isKilled && 'line-through',
-                                        entry.isPlayer
-                                            ? 'text-foreground'
-                                            : 'text-red-200'
+                                        'w-8 shrink-0 font-medium tabular-nums text-muted-foreground',
+                                        large ? 'text-base' : 'text-sm'
                                     )}
                                 >
-                                    {entry.name}
+                                    #{index + 1}
                                 </span>
+                                <span
+                                    className={cn(
+                                        'shrink-0 font-mono tabular-nums text-muted-foreground',
+                                        large
+                                            ? 'w-14 text-lg'
+                                            : 'w-10 text-sm lg:w-12 lg:text-base'
+                                    )}
+                                >
+                                    {entry.initiative}
+                                </span>
+                                <div className="flex min-w-0 flex-1 items-center gap-2">
+                                    {entry.isCurrentTurn && (
+                                        <div className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-primary" />
+                                    )}
+                                    {entry.isKilled && (
+                                        <Skull
+                                            className="h-4 w-4 shrink-0 text-muted-foreground"
+                                            aria-hidden
+                                        />
+                                    )}
+                                    <span
+                                        className={cn(
+                                            'truncate font-medium',
+                                            large ? 'text-xl' : 'text-base lg:text-lg',
+                                            entry.isKilled && 'line-through',
+                                            entry.isPlayer
+                                                ? 'text-foreground'
+                                                : 'text-red-200'
+                                        )}
+                                    >
+                                        {entry.name}
+                                    </span>
+                                </div>
+                                <EnemyHealthDots entry={entry} />
                             </div>
-                            <EnemyHealthDots entry={entry} />
-                        </div>
-                    ))}
+                        );
+                    })}
                 </div>
             </div>
         </div>

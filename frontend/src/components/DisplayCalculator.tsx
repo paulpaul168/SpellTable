@@ -27,6 +27,8 @@ interface DisplayCalculatorProps {
         distanceMode?: DistanceMode;
         dndDiagonalRule?: DndDiagonalRule;
         showMovementTrailToPlayers?: boolean;
+        mapMaxScale?: number;
+        mapZoomFine?: boolean;
     };
     onUpdateGridSettings?: (settings: any) => void;
 }
@@ -70,6 +72,8 @@ export const DisplayCalculator: React.FC<DisplayCalculatorProps> = ({
     const [showMovementTrailToPlayers, setShowMovementTrailToPlayers] = useState(
         gridSettings?.showMovementTrailToPlayers !== false
     );
+    const [mapMaxScale, setMapMaxScale] = useState(gridSettings?.mapMaxScale ?? 5);
+    const [mapZoomFine, setMapZoomFine] = useState(gridSettings?.mapZoomFine === true);
 
     // Active tab state
     const [activeTab, setActiveTab] = useState("settings");
@@ -96,6 +100,8 @@ export const DisplayCalculator: React.FC<DisplayCalculatorProps> = ({
                 setShowMovementTrailToPlayers(
                     gridSettings.showMovementTrailToPlayers !== false
                 );
+                setMapMaxScale(gridSettings.mapMaxScale ?? 5);
+                setMapZoomFine(gridSettings.mapZoomFine === true);
             }
         });
     }, [currentGridSize, gridSettings]);
@@ -175,6 +181,11 @@ export const DisplayCalculator: React.FC<DisplayCalculatorProps> = ({
         onClose();
     };
 
+    const mapZoomSettingsPayload = () => ({
+        mapMaxScale: Math.min(50, Math.max(1, mapMaxScale || 5)),
+        mapZoomFine,
+    });
+
     const handleApplyGridSettings = () => {
         if (onUpdateGridSettings) {
             onUpdateGridSettings({
@@ -190,6 +201,7 @@ export const DisplayCalculator: React.FC<DisplayCalculatorProps> = ({
                 distanceMode,
                 dndDiagonalRule,
                 showMovementTrailToPlayers,
+                ...mapZoomSettingsPayload(),
             });
 
             // When we apply new grid settings, show a message about existing elements
@@ -219,6 +231,7 @@ export const DisplayCalculator: React.FC<DisplayCalculatorProps> = ({
                 distanceMode,
                 dndDiagonalRule,
                 showMovementTrailToPlayers,
+                ...mapZoomSettingsPayload(),
             });
         } else {
             onApplyGridSize(useFixedGrid ? calculatedGridSize : gridSize);
@@ -359,6 +372,53 @@ export const DisplayCalculator: React.FC<DisplayCalculatorProps> = ({
                         <p className="text-xs text-zinc-500 -mt-1 pl-6">
                             Turn off to place and drag player/enemy tokens freely.
                         </p>
+
+                        <div className="space-y-3 pt-3 border-t border-zinc-800">
+                            <Label className="text-sm">Map zoom</Label>
+                            <div className="space-y-2">
+                                <Label htmlFor="map-max-scale" className="text-sm font-normal">
+                                    Max zoom ({mapMaxScale}×)
+                                </Label>
+                                <div className="flex items-center gap-2">
+                                    <input
+                                        id="map-max-scale-slider"
+                                        type="range"
+                                        min="1"
+                                        max="50"
+                                        step="1"
+                                        value={mapMaxScale}
+                                        onChange={(e) => setMapMaxScale(Number(e.target.value))}
+                                        className="w-full"
+                                    />
+                                    <Input
+                                        id="map-max-scale"
+                                        type="number"
+                                        min="1"
+                                        max="50"
+                                        step="1"
+                                        value={mapMaxScale}
+                                        onChange={(e) => setMapMaxScale(Number(e.target.value))}
+                                        className="w-16 text-center"
+                                    />
+                                </div>
+                                <p className="text-xs text-zinc-500">
+                                    Raise this for huge maps when you need to zoom further in.
+                                </p>
+                            </div>
+                            <div className="flex items-center space-x-2">
+                                <Checkbox
+                                    id="map-zoom-fine-toggle"
+                                    checked={mapZoomFine}
+                                    onCheckedChange={(c) => setMapZoomFine(c === true)}
+                                />
+                                <Label htmlFor="map-zoom-fine-toggle" className="text-sm font-normal cursor-pointer">
+                                    Fine-grained zoom
+                                </Label>
+                            </div>
+                            <p className="text-xs text-zinc-500 -mt-1 pl-6">
+                                Smaller wheel steps for scale and rotation (useful on detailed maps).
+                            </p>
+                        </div>
 
                         <div className="space-y-2 pt-3 border-t border-zinc-800">
                             <Label className="text-sm">Distance calculation</Label>

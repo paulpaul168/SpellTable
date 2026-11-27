@@ -17,6 +17,25 @@ class SceneImage(BaseModel):
     path: str
 
 
+class TableHandout(BaseModel):
+    """Handout shown on the player table hub (not the map viewer)."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    kind: str = "scene"
+    path: str
+    name: str | None = None
+
+
+class TableDisplay(BaseModel):
+    """Live state for the /table player hub."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    handout: TableHandout | None = None
+    auto_show_monster_art: bool = Field(default=False, alias="autoShowMonsterArt")
+
+
 class SceneData(BaseModel):
     """
     A scene data model.
@@ -27,6 +46,7 @@ class SceneData(BaseModel):
     id: str
     name: str
     folder: str | None = None
+    sort_order: int = Field(default=0, alias="sortOrder")
     maps: list[dict[str, Any]] = []
     active_map_id: str | None = Field(default=None, alias="activeMapId")
     grid_settings: dict[str, Any] = Field(
@@ -43,6 +63,15 @@ class SceneData(BaseModel):
         alias="encounterHistory",
     )
     images: list[SceneImage] = []
+    aoe_markers: list[dict[str, Any]] = Field(
+        default_factory=list,
+        alias="aoeMarkers",
+    )
+    fog_of_war: list[dict[str, Any]] = Field(
+        default_factory=list,
+        alias="fogOfWar",
+    )
+    table_display: TableDisplay | None = Field(default=None, alias="tableDisplay")
 
 
 class FolderCreateRequest(BaseModel):

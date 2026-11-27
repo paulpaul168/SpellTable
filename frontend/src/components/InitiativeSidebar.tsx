@@ -1,10 +1,22 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, {
+    forwardRef,
+    useState,
+    useRef,
+    useEffect,
+    useCallback,
+    useMemo,
+    useImperativeHandle,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { useToast } from './ui/use-toast';
-import { Plus, Trash2, ChevronDown, ChevronUp, Eye, EyeOff, Skull, X, ChevronRight, ScrollText, MapPin, MapPinOff, Pencil, Crosshair } from 'lucide-react';
+import { Plus, Trash2, ChevronDown, ChevronUp, Eye, EyeOff, Skull, X, ChevronRight, ScrollText, MapPin, MapPinOff, Pencil, Crosshair, Image as ImageIcon, UserRound } from 'lucide-react';
 import { EncounterHistoryEntry, InitiativeEntry } from '../types/map';
+import type { AuroraMonsterSummary, Fc5MonsterSummary, Monster } from '@/types/monster';
+import { CombatantArtDialog } from '@/components/CombatantArtDialog';
+import { PlayerPortraitDialog } from '@/components/PlayerPortraitDialog';
+import { findPortraitForPlayer } from '@/services/portraits';
 import { applyTurnChangeToEntries } from '@/utils/turnMovementTrail';
 import {
     DndContext,
@@ -40,6 +52,16 @@ import {
     rollDiceExpression,
     rollInitiative,
 } from '../utils/dice';
+import { monsterService } from '@/services/monster_service';
+import { EnemyCombatPanel } from '@/components/EnemyCombatPanel';
+import {
+    dexInitiativeModifier,
+    resolveMonsterHP,
+    sizeToTokenFootprint,
+    snapshotSpellSlots,
+} from '@/utils/monsterCombat';
+import { emptySpellSlotArray } from '@/utils/spellSlots';
+import { Checkbox } from '@/components/ui/checkbox';
 
 function createEntryId(): string {
     return crypto.randomUUID();
@@ -49,7 +71,8 @@ function createInitiativeEntry(
     name: string,
     initiative: number,
     isPlayer: boolean,
-    hp?: number
+    hp?: number,
+    extras?: Partial<InitiativeEntry>
 ): InitiativeEntry {
     return {
         id: createEntryId(),
@@ -60,6 +83,7 @@ function createInitiativeEntry(
         hp,
         initialHP: hp,
         isKilled: false,
+        ...extras,
     };
 }
 
@@ -92,13 +116,31 @@ interface InitiativeSidebarProps {
     showCurrentPlayer: boolean;
     onToggleCurrentPlayer: () => void;
     onClose: () => void;
+    showEnemyStatBlock?: boolean;
+    onCloseEnemyStatBlock?: () => void;
     placingEntryId?: string | null;
     onStartPlaceEntry?: (id: string) => void;
     onClearEntryPosition?: (id: string) => void;
     onLocateEntry?: (id: string) => void;
 }
 
-export const InitiativeSidebar: React.FC<InitiativeSidebarProps> = ({
+export interface InitiativeSidebarHandle {
+    addEntries: (
+        entries: Array<{
+            name: string;
+            initiative: number;
+            hp?: number;
+            monsterName?: string;
+            imagePath?: string;
+        }>
+    ) => void;
+}
+
+export const InitiativeSidebar = forwardRef<
+    InitiativeSidebarHandle,
+    InitiativeSidebarProps
+>(function InitiativeSidebar(
+    {
     isAdmin,
     entries = [],
     encounterHistory = [],
@@ -106,11 +148,15 @@ export const InitiativeSidebar: React.FC<InitiativeSidebarProps> = ({
     showCurrentPlayer,
     onToggleCurrentPlayer,
     onClose,
+    showEnemyStatBlock = true,
+    onCloseEnemyStatBlock,
     placingEntryId = null,
     onStartPlaceEntry,
     onClearEntryPosition,
     onLocateEntry,
-}) => {
+    },
+    ref
+) {
     const { toast } = useToast();
     const [isVisible, setIsVisible] = useState(true);
     const [addDialogOpen, setAddDialogOpen] = useState(false);
@@ -125,6 +171,18 @@ export const InitiativeSidebar: React.FC<InitiativeSidebarProps> = ({
     const [bulkEnemyHP, setBulkEnemyHP] = useState('');
     const [bulkEnemyInitMod, setBulkEnemyInitMod] = useState('');
     const [playerNames, setPlayerNames] = useState<string[]>([]);
+    const [libraryMonsters, setLibraryMonsters] = useState<Monster[]>([]);
+    const [auroraMonsters, setAuroraMonsters] = useState<AuroraMonsterSummary[]>([]);
+    const [fc5Monsters, setFc5Monsters] = useState<Fc5MonsterSummary[]>([]);
+    const [fc5Available, setFc5Available] = useState(false);
+    const [fc5TotalCount, setFc5TotalCount] = useState(0);
+    const [libraryLoading, setLibraryLoading] = useState(false);
+    const [libraryError, setLibraryError] = useState<string | null>(null);
+    const [libraryQuery, setLibraryQuery] = useState('');
+    const [libraryCount, setLibraryCount] = useState('1');
+    const [libraryRollHP, setLibraryRollHP] = useState(true);
+    const [librarySource, setLibrarySource] = useState<'all' | 'local' | 'aurora' | 'fc5'>('all');
+    const [selectedEnemyId, setSelectedEnemyId] = useState<string | null>(null);
     const [entryContextMenu, setEntryContextMenu] = useState<{
         entryId: string;
         x: number;
@@ -135,10 +193,89 @@ export const InitiativeSidebar: React.FC<InitiativeSidebarProps> = ({
     const [editInitiative, setEditInitiative] = useState('');
     const [editHP, setEditHP] = useState('');
     const [editInitialHP, setEditInitialHP] = useState('');
+    const [artDialogEntryId, setArtDialogEntryId] = useState<string | null>(null);
+    const [portraitDialogEntryId, setPortraitDialogEntryId] = useState<string | null>(
+        null
+    );
     const playerNameRef = useRef<HTMLInputElement>(null);
     const enemyNameRef = useRef<HTMLInputElement>(null);
     const bulkEnemyNameRef = useRef<HTMLInputElement>(null);
     const editNameRef = useRef<HTMLInputElement>(null);
+
+    useEffect(() => {
+        if (!addDialogOpen) return;
+        let cancelled = false;
+        setLibraryLoading(true);
+        setLibraryError(null);
+        Promise.all([
+            monsterService.getMonsters().catch((err) => {
+                throw err;
+            }),
+            monsterService.getAuroraMonsters().catch(() => [] as AuroraMonsterSummary[]),
+            monsterService.getFc5CatalogStatus().catch(() => ({
+                available: false,
+                count: 0,
+            })),
+            monsterService.getFc5Monsters(undefined, 20000).catch(() => [] as Fc5MonsterSummary[]),
+        ])
+            .then(([local, aurora, fc5Status, fc5]) => {
+                if (cancelled) return;
+                setLibraryMonsters(local);
+                setAuroraMonsters(aurora);
+                setFc5Available(fc5Status.available || fc5.length > 0);
+                setFc5TotalCount(fc5Status.count || fc5.length);
+                setFc5Monsters(fc5);
+            })
+            .catch((err) => {
+                if (!cancelled) {
+                    setLibraryMonsters([]);
+                    setAuroraMonsters([]);
+                    setFc5Monsters([]);
+                    setLibraryError(
+                        err instanceof Error ? err.message : 'Failed to load monsters'
+                    );
+                }
+            })
+            .finally(() => {
+                if (!cancelled) setLibraryLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [addDialogOpen]);
+
+    const filteredFc5ForLibrary = useMemo(() => {
+        const q = libraryQuery.trim().toLowerCase();
+        if (librarySource === 'all' && q.length < 2) return [];
+        if (librarySource !== 'fc5' && librarySource !== 'all') return [];
+        const matches = q
+            ? fc5Monsters.filter((m) => m.name.toLowerCase().includes(q))
+            : fc5Monsters;
+        return matches.slice(0, 80);
+    }, [fc5Monsters, libraryQuery, librarySource]);
+
+    const currentEnemyTurnId = useMemo(
+        () =>
+            entries.find((e) => e.isCurrentTurn && !e.isPlayer && !e.isKilled)?.id ?? null,
+        [entries]
+    );
+
+    const focusedEnemy = useMemo(() => {
+        const byId = selectedEnemyId
+            ? entries.find((e) => e.id === selectedEnemyId && !e.isPlayer)
+            : undefined;
+        if (byId) return byId;
+        return (
+            entries.find((e) => e.id === currentEnemyTurnId && !e.isPlayer) ?? null
+        );
+    }, [entries, selectedEnemyId, currentEnemyTurnId]);
+
+    // Auto-focus the enemy whose turn it is; DM can still click another enemy until the turn changes.
+    useEffect(() => {
+        if (currentEnemyTurnId) {
+            setSelectedEnemyId(currentEnemyTurnId);
+        }
+    }, [currentEnemyTurnId]);
 
     const sensors = useSensors(
         useSensor(PointerSensor),
@@ -340,8 +477,15 @@ export const InitiativeSidebar: React.FC<InitiativeSidebarProps> = ({
         return current?.name;
     };
 
-    const addEntry = (name: string, initiative: number, isPlayer: boolean, hp?: number, logText?: string) => {
-        const newEntry = createInitiativeEntry(name, initiative, isPlayer, hp);
+    const addEntry = (
+        name: string,
+        initiative: number,
+        isPlayer: boolean,
+        hp?: number,
+        logText?: string,
+        extras?: Partial<InitiativeEntry>
+    ) => {
+        const newEntry = createInitiativeEntry(name, initiative, isPlayer, hp, extras);
 
         const newEntries = [...entries, newEntry].sort((a, b) => b.initiative - a.initiative);
         if (logText) {
@@ -359,6 +503,162 @@ export const InitiativeSidebar: React.FC<InitiativeSidebarProps> = ({
         setEnemyName('');
         setEnemyInitiative('');
         setEnemyHP('');
+
+        if (!isPlayer) {
+            setSelectedEnemyId(newEntry.id);
+        }
+    };
+
+    const addEntriesBatch = (
+        toAdd: Array<{
+            name: string;
+            initiative: number;
+            hp?: number;
+            monsterName?: string;
+            imagePath?: string;
+        }>
+    ) => {
+        if (!toAdd.length) return;
+
+        const nameCounts = new Map<string, number>();
+        const created: InitiativeEntry[] = toAdd.map((item) => {
+            const count = (nameCounts.get(item.name) ?? 0) + 1;
+            nameCounts.set(item.name, count);
+            const sameNameTotal = toAdd.filter((e) => e.name === item.name).length;
+            const displayName =
+                sameNameTotal > 1 ? `${item.name}_${count}` : item.name;
+            return createInitiativeEntry(displayName, item.initiative, false, item.hp, {
+                monsterName: item.monsterName ?? item.name,
+                ...(item.imagePath
+                    ? {
+                          imagePath: item.imagePath,
+                          imageSource: 'monster' as const,
+                      }
+                    : {}),
+            });
+        });
+
+        const newEntries = [...entries, ...created].sort(
+            (a, b) => b.initiative - a.initiative
+        );
+        updateWithLog(
+            newEntries,
+            `Added encounter (${created.length} combatant${created.length === 1 ? '' : 's'})`
+        );
+        const lastEnemy = created[created.length - 1];
+        if (lastEnemy) setSelectedEnemyId(lastEnemy.id);
+    };
+
+    useImperativeHandle(ref, () => ({
+        addEntries: addEntriesBatch,
+    }));
+
+    const patchEntry = (id: string, patch: Partial<InitiativeEntry>) => {
+        const newEntries = entries.map((e) => (e.id === id ? { ...e, ...patch } : e));
+        pushEncounterUpdate({ entries: newEntries });
+    };
+
+    const linkMonsterToEntry = async (entryId: string, monsterName: string) => {
+        try {
+            const monster = await monsterService.getMonster(monsterName);
+            const slots = snapshotSpellSlots(monster);
+            patchEntry(entryId, {
+                // Keep aurora:/fc5: lookup key — display name alone 404s on local JSON.
+                monsterName,
+                spellSlotMaximum: slots,
+                spellSlotsExpended: emptySpellSlotArray(),
+                innateUsesExpended: {},
+                tokenFootprint: sizeToTokenFootprint(monster.size),
+                ...(monster.image_path
+                    ? {
+                          imagePath: monster.image_path,
+                          imageSource: 'monster' as const,
+                      }
+                    : { imagePath: undefined, imageSource: undefined }),
+            });
+            toast({
+                title: 'Linked',
+                description: `Linked ${monster.name} to combatant`,
+            });
+        } catch (error) {
+            toast({
+                title: 'Error',
+                description:
+                    error instanceof Error ? error.message : 'Failed to link monster',
+                variant: 'destructive',
+            });
+        }
+    };
+
+    const addFromLibrary = (monster: Monster, templateRef?: string) => {
+        const count = Math.max(1, parseInt(libraryCount, 10) || 1);
+        const initMod = dexInitiativeModifier(monster);
+        const slots = snapshotSpellSlots(monster);
+        const footprint = sizeToTokenFootprint(monster.size);
+        const templateName = templateRef || monster.name;
+        const added: InitiativeEntry[] = [];
+
+        for (let i = 0; i < count; i++) {
+            const hp = resolveMonsterHP(monster, libraryRollHP);
+            const initiative = rollInitiative(initMod);
+            const name = count === 1 ? monster.name : `${monster.name}_${i + 1}`;
+            added.push(
+                createInitiativeEntry(name, initiative, false, hp, {
+                    monsterName: templateName,
+                    spellSlotMaximum: slots,
+                    spellSlotsExpended: emptySpellSlotArray(),
+                    innateUsesExpended: {},
+                    tokenFootprint: footprint,
+                    ...(monster.image_path
+                        ? {
+                              imagePath: monster.image_path,
+                              imageSource: 'monster' as const,
+                          }
+                        : {}),
+                })
+            );
+        }
+
+        const newEntries = [...entries, ...added].sort((a, b) => b.initiative - a.initiative);
+        updateWithLog(
+            newEntries,
+            `Added ${count}× ${monster.name} from library (DEX ${initMod >= 0 ? '+' : ''}${initMod})`
+        );
+        if (added[0]) setSelectedEnemyId(added[0].id);
+        toast({
+            title: 'Added',
+            description: `Added ${count}× ${monster.name}`,
+        });
+    };
+
+    const addFromAuroraLibrary = async (summary: AuroraMonsterSummary) => {
+        try {
+            const monster = await monsterService.getMonster(summary.monsterName);
+            addFromLibrary(monster, summary.monsterName);
+        } catch (error) {
+            toast({
+                title: 'Error',
+                description:
+                    error instanceof Error
+                        ? error.message
+                        : 'Failed to load Aurora creature',
+                variant: 'destructive',
+            });
+        }
+    };
+
+    const addFromFc5Library = async (summary: Fc5MonsterSummary) => {
+        try {
+            const monster = await monsterService.getMonster(summary.monsterName);
+            addFromLibrary(monster, summary.monsterName);
+        } catch (error) {
+            toast({
+                title: 'Error',
+                description:
+                    error instanceof Error ? error.message : 'Failed to load FC5 creature',
+                variant: 'destructive',
+            });
+        }
     };
 
     const removeEntry = (id: string) => {
@@ -561,16 +861,38 @@ export const InitiativeSidebar: React.FC<InitiativeSidebarProps> = ({
             });
             return;
         }
-        addEntry(
-            playerName,
-            parseInt(playerInitiative),
-            true,
-            undefined,
-            `Added player ${playerName} (init ${parseInt(playerInitiative)})`
-        );
+        const name = playerName.trim();
+        const initiative = parseInt(playerInitiative);
         setPlayerName('');
         setPlayerInitiative('');
         playerNameRef.current?.focus();
+
+        void (async () => {
+            let extras: Partial<InitiativeEntry> = {};
+            try {
+                const match = await findPortraitForPlayer(name);
+                if (match) {
+                    extras = {
+                        imagePath: match.path,
+                        imageSource: 'map',
+                    };
+                    toast({
+                        title: 'Portrait matched',
+                        description: `${name} → ${match.name}`,
+                    });
+                }
+            } catch {
+                // best-effort
+            }
+            addEntry(
+                name,
+                initiative,
+                true,
+                undefined,
+                `Added player ${name} (init ${initiative})`,
+                extras
+            );
+        })();
     };
 
     const addEnemyEntry = () => {
@@ -713,7 +1035,13 @@ export const InitiativeSidebar: React.FC<InitiativeSidebarProps> = ({
                 <GlassPanel
                     title="Initiative"
                     edge="bottom-left"
-                    className="!w-[30rem] max-w-[95vw]"
+                    storageKey="initiative"
+                    defaultWidth={544}
+                    defaultHeight={Math.round(
+                        typeof window !== 'undefined'
+                            ? window.innerHeight * 0.55
+                            : 480
+                    )}
                     onClose={onClose}
                     headerActions={
                         <>
@@ -810,8 +1138,16 @@ export const InitiativeSidebar: React.FC<InitiativeSidebarProps> = ({
                                             entry.isPlayer ? 'text-foreground' : 'text-foreground',
                                             entry.isKilled && 'opacity-50',
                                             placingEntryId === entry.id && 'ring-1 ring-primary',
+                                            isAdmin &&
+                                                !entry.isPlayer &&
+                                                selectedEnemyId === entry.id &&
+                                                'ring-1 ring-amber-500/70',
                                             isAdmin && 'cursor-context-menu'
                                         )}
+                                        onClick={() => {
+                                            if (!isAdmin || entry.isPlayer) return;
+                                            setSelectedEnemyId(entry.id);
+                                        }}
                                         onContextMenu={(e) => {
                                             if (!isAdmin) return;
                                             e.preventDefault();
@@ -935,9 +1271,35 @@ export const InitiativeSidebar: React.FC<InitiativeSidebarProps> = ({
                 </GlassPanel>
             )}
 
+            {isVisible && isAdmin && showEnemyStatBlock && focusedEnemy && (
+                <GlassPanel
+                    title={focusedEnemy.name || 'Enemy'}
+                    edge="right"
+                    storageKey="enemy-stats"
+                    defaultWidth={352}
+                    defaultHeight={Math.round(
+                        typeof window !== 'undefined'
+                            ? window.innerHeight * 0.5
+                            : 400
+                    )}
+                    onClose={onCloseEnemyStatBlock}
+                    className="!top-1/2 !-translate-y-1/2"
+                >
+                    <EnemyCombatPanel
+                        entry={focusedEnemy}
+                        onUpdateEntry={(patch) => {
+                            patchEntry(focusedEnemy.id, patch);
+                        }}
+                        onLinkMonster={(monsterName) => {
+                            void linkMonsterToEntry(focusedEnemy.id, monsterName);
+                        }}
+                    />
+                </GlassPanel>
+            )}
+
             {isAdmin && (
                 <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
-                    <DialogContent className="sm:max-w-md">
+                    <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
                         <DialogHeader>
                             <DialogTitle>Add to Initiative</DialogTitle>
                             <DialogDescription>
@@ -945,10 +1307,10 @@ export const InitiativeSidebar: React.FC<InitiativeSidebarProps> = ({
                             </DialogDescription>
                         </DialogHeader>
 
-                        <div className="space-y-5">
+                        <div className="min-w-0 space-y-5">
                             <div className="space-y-2">
                                 <Label className="text-xs text-muted-foreground">Player</Label>
-                                <div className="flex gap-2">
+                                <div className="flex min-w-0 items-center gap-2">
                                     <Input
                                         ref={playerNameRef}
                                         type="text"
@@ -956,6 +1318,7 @@ export const InitiativeSidebar: React.FC<InitiativeSidebarProps> = ({
                                         value={playerName}
                                         onChange={(e) => setPlayerName(e.target.value)}
                                         list="playerNames"
+                                        className="w-auto min-w-0 flex-1"
                                     />
                                     <Input
                                         type="number"
@@ -967,9 +1330,14 @@ export const InitiativeSidebar: React.FC<InitiativeSidebarProps> = ({
                                                 addPlayerEntry();
                                             }
                                         }}
-                                        className="w-20"
+                                        className="w-16 shrink-0"
                                     />
-                                    <Button onClick={addPlayerEntry} size="icon" variant="outline">
+                                    <Button
+                                        onClick={addPlayerEntry}
+                                        size="icon"
+                                        variant="outline"
+                                        className="shrink-0"
+                                    >
                                         <Plus className="h-4 w-4" />
                                     </Button>
                                 </div>
@@ -984,21 +1352,20 @@ export const InitiativeSidebar: React.FC<InitiativeSidebarProps> = ({
 
                             <div className="space-y-2">
                                 <Label className="text-xs text-muted-foreground">Enemy</Label>
-                                <div className="flex gap-2">
-                                    <Input
-                                        ref={enemyNameRef}
-                                        type="text"
-                                        placeholder="Enemy name"
-                                        value={enemyName}
-                                        onChange={(e) => setEnemyName(e.target.value)}
-                                        className="flex-1"
-                                    />
+                                <Input
+                                    ref={enemyNameRef}
+                                    type="text"
+                                    placeholder="Enemy name"
+                                    value={enemyName}
+                                    onChange={(e) => setEnemyName(e.target.value)}
+                                />
+                                <div className="flex min-w-0 items-center gap-2">
                                     <Input
                                         type="text"
                                         placeholder="HP / 5d6+6"
                                         value={enemyHP}
                                         onChange={(e) => setEnemyHP(e.target.value)}
-                                        className="w-24"
+                                        className="w-auto min-w-0 flex-1"
                                     />
                                     <Input
                                         type="text"
@@ -1010,9 +1377,14 @@ export const InitiativeSidebar: React.FC<InitiativeSidebarProps> = ({
                                                 addEnemyEntry();
                                             }
                                         }}
-                                        className="w-24"
+                                        className="w-24 shrink-0"
                                     />
-                                    <Button onClick={addEnemyEntry} size="icon" variant="outline">
+                                    <Button
+                                        onClick={addEnemyEntry}
+                                        size="icon"
+                                        variant="outline"
+                                        className="shrink-0"
+                                    >
                                         <Plus className="h-4 w-4" />
                                     </Button>
                                 </div>
@@ -1022,9 +1394,207 @@ export const InitiativeSidebar: React.FC<InitiativeSidebarProps> = ({
 
                             <div className="space-y-2">
                                 <Label className="text-xs text-muted-foreground">
+                                    From monster library
+                                </Label>
+                                <div className="flex min-w-0 items-center gap-2">
+                                    <Input
+                                        type="number"
+                                        min={1}
+                                        placeholder="#"
+                                        className="w-14 shrink-0"
+                                        value={libraryCount}
+                                        onChange={(e) => setLibraryCount(e.target.value)}
+                                    />
+                                    <Input
+                                        type="text"
+                                        placeholder="Search library…"
+                                        value={libraryQuery}
+                                        onChange={(e) => setLibraryQuery(e.target.value)}
+                                        className="w-auto min-w-0 flex-1"
+                                    />
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {(
+                                        [
+                                            ['all', 'All'],
+                                            ['local', 'Local'],
+                                            ['aurora', `Aurora (${auroraMonsters.length})`],
+                                            [
+                                                'fc5',
+                                                fc5Available
+                                                    ? `FC5 (${fc5TotalCount || '…'})`
+                                                    : 'FC5 (off)',
+                                            ],
+                                        ] as const
+                                    ).map(([value, label]) => (
+                                        <Button
+                                            key={value}
+                                            type="button"
+                                            size="sm"
+                                            variant={
+                                                librarySource === value ? 'default' : 'outline'
+                                            }
+                                            className="h-7 text-xs"
+                                            disabled={value === 'fc5' && !fc5Available}
+                                            onClick={() => setLibrarySource(value)}
+                                        >
+                                            {label}
+                                        </Button>
+                                    ))}
+                                    <div className="flex items-center gap-2">
+                                        <Checkbox
+                                            id="library-roll-hp"
+                                            checked={libraryRollHP}
+                                            onCheckedChange={(checked) =>
+                                                setLibraryRollHP(checked === true)
+                                            }
+                                        />
+                                        <Label htmlFor="library-roll-hp" className="text-xs">
+                                            Roll HP from hit dice
+                                        </Label>
+                                    </div>
+                                </div>
+                                <ul className="max-h-36 space-y-1 overflow-y-auto rounded border border-border/50 p-2 text-sm">
+                                    {libraryLoading && (
+                                        <li className="text-xs text-muted-foreground">
+                                            Loading library…
+                                        </li>
+                                    )}
+                                    {libraryError && (
+                                        <li className="text-xs text-destructive">{libraryError}</li>
+                                    )}
+                                    {!libraryLoading &&
+                                        !libraryError &&
+                                        (librarySource === 'all' || librarySource === 'local') &&
+                                        libraryMonsters
+                                            .filter((m) =>
+                                                m.name
+                                                    .toLowerCase()
+                                                    .includes(libraryQuery.trim().toLowerCase())
+                                            )
+                                            .map((m) => (
+                                                <li
+                                                    key={`local-${m.name}`}
+                                                    className="flex min-w-0 items-center justify-between gap-2"
+                                                >
+                                                    <span className="min-w-0 truncate">
+                                                        {m.name}{' '}
+                                                        <span className="text-xs text-muted-foreground">
+                                                            local · AC {m.armor.ac} · HP{' '}
+                                                            {m.hp.average}
+                                                            {m.spellcasting ? ' · caster' : ''}
+                                                        </span>
+                                                    </span>
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        className="h-7 shrink-0"
+                                                        onClick={() => addFromLibrary(m)}
+                                                    >
+                                                        Add
+                                                    </Button>
+                                                </li>
+                                            ))}
+                                    {!libraryLoading &&
+                                        !libraryError &&
+                                        (librarySource === 'all' || librarySource === 'aurora') &&
+                                        auroraMonsters
+                                            .filter((m) =>
+                                                m.name
+                                                    .toLowerCase()
+                                                    .includes(libraryQuery.trim().toLowerCase())
+                                            )
+                                            .map((m) => (
+                                                <li
+                                                    key={`aurora-${m.id}`}
+                                                    className="flex min-w-0 items-center justify-between gap-2"
+                                                >
+                                                    <span className="min-w-0 truncate">
+                                                        {m.name}{' '}
+                                                        <span className="text-xs text-muted-foreground">
+                                                            aurora · AC {m.ac ?? '—'} · HP{' '}
+                                                            {m.hp_average ?? '—'}
+                                                            {m.source ? ` · ${m.source}` : ''}
+                                                        </span>
+                                                    </span>
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        className="h-7 shrink-0"
+                                                        onClick={() =>
+                                                            void addFromAuroraLibrary(m)
+                                                        }
+                                                    >
+                                                        Add
+                                                    </Button>
+                                                </li>
+                                            ))}
+                                    {!libraryLoading &&
+                                        !libraryError &&
+                                        filteredFc5ForLibrary.map((m) => (
+                                            <li
+                                                key={`fc5-${m.id}`}
+                                                className="flex min-w-0 items-center justify-between gap-2"
+                                            >
+                                                <span className="min-w-0 truncate">
+                                                    {m.name}{' '}
+                                                    <span className="text-xs text-muted-foreground">
+                                                        fc5 · AC {m.ac ?? '—'} · HP{' '}
+                                                        {m.hp_average ?? '—'}
+                                                        {m.source ? ` · ${m.source}` : ''}
+                                                    </span>
+                                                </span>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    className="h-7 shrink-0"
+                                                    onClick={() => void addFromFc5Library(m)}
+                                                >
+                                                    Add
+                                                </Button>
+                                            </li>
+                                        ))}
+                                    {!libraryLoading &&
+                                        !libraryError &&
+                                        librarySource === 'fc5' &&
+                                        fc5Monsters.length > 0 &&
+                                        filteredFc5ForLibrary.length === 0 && (
+                                            <li className="text-xs text-muted-foreground">
+                                                No FC5 matches for that search.
+                                            </li>
+                                        )}
+                                    {!libraryLoading &&
+                                        !libraryError &&
+                                        ((librarySource === 'local' &&
+                                            libraryMonsters.length === 0) ||
+                                            (librarySource === 'aurora' &&
+                                                auroraMonsters.length === 0) ||
+                                            (librarySource === 'fc5' &&
+                                                fc5Monsters.length === 0) ||
+                                            (librarySource === 'all' &&
+                                                libraryMonsters.length === 0 &&
+                                                auroraMonsters.length === 0)) && (
+                                            <li className="text-xs text-muted-foreground">
+                                                {librarySource === 'aurora'
+                                                    ? 'No Aurora creatures (check AURORA_ELEMENTS_ROOT)'
+                                                    : librarySource === 'fc5'
+                                                      ? 'No FC5 matches (check FC5_ROOT / data/fc5)'
+                                                      : 'No monsters in library'}
+                                            </li>
+                                        )}
+                                </ul>
+                            </div>
+
+                            <div className="h-px bg-border" />
+
+                            <div className="space-y-2">
+                                <Label className="text-xs text-muted-foreground">
                                     Bulk enemies (rolled HP &amp; initiative)
                                 </Label>
-                                <div className="grid grid-cols-[4rem_1fr] gap-2">
+                                <div className="flex min-w-0 items-center gap-2">
                                     <Input
                                         type="number"
                                         placeholder="#"
@@ -1032,22 +1602,24 @@ export const InitiativeSidebar: React.FC<InitiativeSidebarProps> = ({
                                         min={1}
                                         value={enemyCount}
                                         onChange={(e) => setEnemyCount(e.target.value)}
+                                        className="w-14 shrink-0"
                                     />
                                     <Input
                                         ref={bulkEnemyNameRef}
                                         type="text"
-                                        placeholder="Base name (e.g. Goblin → Goblin_1, Goblin_2…)"
+                                        placeholder="Base name (e.g. Goblin)"
                                         value={bulkEnemyName}
                                         onChange={(e) => setBulkEnemyName(e.target.value)}
+                                        className="w-auto min-w-0 flex-1"
                                     />
                                 </div>
-                                <div className="flex gap-2">
+                                <div className="flex min-w-0 items-center gap-2">
                                     <Input
                                         type="text"
                                         placeholder="HP dice (5d6+6)"
                                         value={bulkEnemyHP}
                                         onChange={(e) => setBulkEnemyHP(e.target.value)}
-                                        className="flex-1"
+                                        className="w-auto min-w-0 flex-1"
                                     />
                                     <Input
                                         type="text"
@@ -1059,12 +1631,13 @@ export const InitiativeSidebar: React.FC<InitiativeSidebarProps> = ({
                                                 addBulkEnemyEntries();
                                             }
                                         }}
-                                        className="w-24"
+                                        className="w-24 shrink-0"
                                     />
                                     <Button
                                         onClick={addBulkEnemyEntries}
                                         size="icon"
                                         variant="outline"
+                                        className="shrink-0"
                                         title="Add multiple enemies with rolled HP and initiative"
                                     >
                                         <Plus className="h-4 w-4" />
@@ -1090,17 +1663,161 @@ export const InitiativeSidebar: React.FC<InitiativeSidebarProps> = ({
                         onPointerDown={(e) => e.stopPropagation()}
                         onContextMenu={(e) => e.preventDefault()}
                     >
-                        <button
-                            type="button"
-                            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent"
-                            onClick={() => openEditDialog(entryContextMenu.entryId)}
-                        >
-                            <Pencil className="h-3.5 w-3.5" />
-                            Edit
-                        </button>
+                        {(() => {
+                            const menuEntry = entries.find(
+                                (e) => e.id === entryContextMenu.entryId
+                            );
+                            if (!menuEntry) return null;
+                            return (
+                                <>
+                                    <button
+                                        type="button"
+                                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent"
+                                        onClick={() => {
+                                            openEditDialog(entryContextMenu.entryId);
+                                            setEntryContextMenu(null);
+                                        }}
+                                    >
+                                        <Pencil className="h-3.5 w-3.5" />
+                                        Edit
+                                    </button>
+                                    {!menuEntry.isPlayer && (
+                                        <button
+                                            type="button"
+                                            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent"
+                                            onClick={() => {
+                                                setArtDialogEntryId(menuEntry.id);
+                                                setEntryContextMenu(null);
+                                            }}
+                                        >
+                                            <ImageIcon className="h-3.5 w-3.5" />
+                                            Fetch monster art…
+                                        </button>
+                                    )}
+                                    {menuEntry.isPlayer && (
+                                        <>
+                                            <button
+                                                type="button"
+                                                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent"
+                                                onClick={() => {
+                                                    setPortraitDialogEntryId(menuEntry.id);
+                                                    setEntryContextMenu(null);
+                                                }}
+                                            >
+                                                <UserRound className="h-3.5 w-3.5" />
+                                                Set portrait…
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent"
+                                                onClick={() => {
+                                                    const entryId = menuEntry.id;
+                                                    const name = menuEntry.name;
+                                                    setEntryContextMenu(null);
+                                                    void (async () => {
+                                                        try {
+                                                            const match =
+                                                                await findPortraitForPlayer(
+                                                                    name
+                                                                );
+                                                            if (!match) {
+                                                                toast({
+                                                                    title: 'No match',
+                                                                    description: `No portrait filename matches “${name}”.`,
+                                                                    variant: 'destructive',
+                                                                });
+                                                                return;
+                                                            }
+                                                            patchEntry(entryId, {
+                                                                imagePath: match.path,
+                                                                imageSource: 'map',
+                                                            });
+                                                            toast({
+                                                                title: 'Portrait matched',
+                                                                description: `${name} → ${match.name}`,
+                                                            });
+                                                        } catch (error) {
+                                                            toast({
+                                                                title: 'Match failed',
+                                                                description:
+                                                                    error instanceof Error
+                                                                        ? error.message
+                                                                        : 'Could not match portrait',
+                                                                variant: 'destructive',
+                                                            });
+                                                        }
+                                                    })();
+                                                }}
+                                            >
+                                                <ImageIcon className="h-3.5 w-3.5" />
+                                                Auto-match portrait
+                                            </button>
+                                        </>
+                                    )}
+                                    {menuEntry.imagePath && (
+                                        <button
+                                            type="button"
+                                            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent"
+                                            onClick={() => {
+                                                patchEntry(menuEntry.id, {
+                                                    imagePath: undefined,
+                                                    imageSource: undefined,
+                                                });
+                                                setEntryContextMenu(null);
+                                                toast({ title: 'Art cleared' });
+                                            }}
+                                        >
+                                            <X className="h-3.5 w-3.5" />
+                                            Clear art
+                                        </button>
+                                    )}
+                                </>
+                            );
+                        })()}
                     </div>,
                     document.body
                 )}
+
+            {isAdmin && (
+                <CombatantArtDialog
+                    open={artDialogEntryId !== null}
+                    onOpenChange={(open) => {
+                        if (!open) setArtDialogEntryId(null);
+                    }}
+                    initialName={
+                        entries.find((e) => e.id === artDialogEntryId)?.name || ''
+                    }
+                    monsterName={
+                        entries.find((e) => e.id === artDialogEntryId)?.monsterName
+                    }
+                    onApplied={(imagePath) => {
+                        if (!artDialogEntryId) return;
+                        patchEntry(artDialogEntryId, {
+                            imagePath,
+                            imageSource: 'monster',
+                        });
+                    }}
+                />
+            )}
+
+            {isAdmin && (
+                <PlayerPortraitDialog
+                    open={portraitDialogEntryId !== null}
+                    onOpenChange={(open) => {
+                        if (!open) setPortraitDialogEntryId(null);
+                    }}
+                    playerName={
+                        entries.find((e) => e.id === portraitDialogEntryId)?.name || ''
+                    }
+                    onApplied={(imagePath) => {
+                        if (!portraitDialogEntryId) return;
+                        patchEntry(portraitDialogEntryId, {
+                            imagePath,
+                            imageSource: 'map',
+                        });
+                    }}
+                />
+            )}
 
             {isAdmin && (
                 <Dialog
@@ -1235,4 +1952,4 @@ export const InitiativeSidebar: React.FC<InitiativeSidebarProps> = ({
             )}
         </>
     );
-}; 
+}); 

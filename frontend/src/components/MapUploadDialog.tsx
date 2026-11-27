@@ -52,6 +52,20 @@ export const MapUploadDialog: React.FC<MapUploadDialogProps> = ({
     const [isUploading, setIsUploading] = useState(false);
     const [progress, setProgress] = useState<{ completed: number; total: number } | null>(null);
     const [lastSummary, setLastSummary] = useState<string | null>(null);
+    const [previewUrls, setPreviewUrls] = useState<{ name: string; url: string }[]>([]);
+
+    useEffect(() => {
+        const next = selectedFiles.map((file) => ({
+            name: file.name,
+            url: URL.createObjectURL(file),
+        }));
+        setPreviewUrls(next);
+        return () => {
+            for (const p of next) {
+                URL.revokeObjectURL(p.url);
+            }
+        };
+    }, [selectedFiles]);
 
     const resetState = useCallback(() => {
         setSelectedFiles([]);
@@ -170,7 +184,7 @@ export const MapUploadDialog: React.FC<MapUploadDialogProps> = ({
 
     return (
         <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-            <DialogContent className="sm:max-w-md">
+            <DialogContent className="sm:max-w-lg">
                 <DialogHeader>
                     <DialogTitle>{title}</DialogTitle>
                     <DialogDescription>
@@ -207,28 +221,38 @@ export const MapUploadDialog: React.FC<MapUploadDialogProps> = ({
                 </Card>
 
                 {selectedFiles.length > 0 && (
-                    <ul className="max-h-40 overflow-y-auto space-y-1 rounded-md border border-zinc-800 p-2">
-                        {selectedFiles.map((file) => (
-                            <li
-                                key={file.name}
-                                className="flex items-center justify-between gap-2 text-sm py-1 px-1"
-                            >
-                                <span className="truncate" title={file.name}>
-                                    {file.name}
-                                </span>
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    className="h-7 w-7 p-0 shrink-0"
-                                    disabled={isUploading}
-                                    onClick={() => removeFile(file.name)}
+                    <div className="max-h-56 overflow-y-auto rounded-md border border-zinc-800 p-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                            {previewUrls.map((preview) => (
+                                <div
+                                    key={preview.name}
+                                    className="relative group rounded-md border border-zinc-800 overflow-hidden bg-zinc-900/50"
                                 >
-                                    <X className="h-3.5 w-3.5" />
-                                </Button>
-                            </li>
-                        ))}
-                    </ul>
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                        src={preview.url}
+                                        alt={preview.name}
+                                        className="aspect-[4/3] w-full object-cover"
+                                    />
+                                    <div className="flex items-center justify-between gap-1 p-1.5">
+                                        <span className="truncate text-[11px]" title={preview.name}>
+                                            {preview.name}
+                                        </span>
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-6 w-6 p-0 shrink-0"
+                                            disabled={isUploading}
+                                            onClick={() => removeFile(preview.name)}
+                                        >
+                                            <X className="h-3.5 w-3.5" />
+                                        </Button>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
                 )}
 
                 {progress && (

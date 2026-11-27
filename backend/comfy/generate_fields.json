@@ -1,0 +1,13 @@
+{
+  "prompt": { "node": "6", "field": "text" },
+  "negative": { "node": "7", "field": "text" },
+  "seed": { "node": "25", "field": "noise_seed" },
+  "width": [
+    { "node": "26", "field": "width" },
+    { "node": "30", "field": "width" }
+  ],
+  "height": [
+    { "node": "26", "field": "height" },
+    { "node": "30", "field": "height" }
+  ]
+}

@@ -11,16 +11,12 @@ services:
       - "8010"
     environment:
       - PYTHONUNBUFFERED=1
+      - STORAGE_ROOT=/app/storage
+      - COMFYUI_BASE_URL=http://192.168.1.153:8188
     restart: unless-stopped
     volumes:
-      # Database and application data
-      - ./data:/app/data
-      - ./logs:/app/logs
-      # Content directories
-      - ./maps:/app/maps
-      - ./scenes:/app/scenes
-      - ./sounds:/app/sounds
-      - ./campaign_images:/app/campaign_images
+      - ./storage:/app/storage
+      - ./backend/comfy:/app/comfy:ro
     healthcheck:
       test: [ "CMD", "curl", "-f", "http://localhost:8010/health" ]
       interval: 30s

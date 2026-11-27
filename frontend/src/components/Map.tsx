@@ -1,8 +1,65 @@
 import React, { useState, useEffect, useRef, useCallback, memo, useMemo } from 'react';
+
 import { MapData } from '@/types/map';
 import { EyeOff } from 'lucide-react';
-import {getApiUrl} from "@/utils/api";
 import { createThrottledLiveSync, type LiveSyncOptions } from '@/utils/liveSync';
+import { MapTileLayer } from '@/components/MapTileLayer';
+import { AuthedImage } from '@/components/AuthedImage';
+
+const MAP_MIN_SCALE = 0.1;
+const MAP_DEFAULT_MAX_SCALE = 5;
+const MAP_ZOOM_STEP = 0.05;
+const MAP_ZOOM_STEP_FINE = 0.01;
+const MAP_ROTATE_STEP = 5;
+const MAP_ROTATE_STEP_FINE = 1;
+
+/** Invert CSS `rotate(R) scale(S)` with top-left origin (matches MapTileLayer). */
+function screenToMapLocal(
+    sx: number,
+    sy: number,
+    offsetX: number,
+    offsetY: number,
+    scale: number,
+    rotationDeg: number,
+): { x: number; y: number } {
+    const rad = (rotationDeg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const dx = sx - offsetX;
+    const dy = sy - offsetY;
+    const invScale = 1 / Math.max(scale, 1e-6);
+    return {
+        x: (dx * cos + dy * sin) * invScale,
+        y: (-dx * sin + dy * cos) * invScale,
+    };
+}
+
+/** Forward CSS `rotate(R) scale(S)` with top-left origin → screen point. */
+function mapLocalToScreen(
+    lx: number,
+    ly: number,
+    offsetX: number,
+    offsetY: number,
+    scale: number,
+    rotationDeg: number,
+): { x: number; y: number } {
+    const rad = (rotationDeg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const sx = lx * scale;
+    const sy = ly * scale;
+    return {
+        x: offsetX + cos * sx - sin * sy,
+        y: offsetY + sin * sx + cos * sy,
+    };
+}
+
+interface ParentWorldTransform {
+    offsetX: number;
+    offsetY: number;
+    scale: number;
+    rotation: number;
+}
 
 interface MapProps {
     map: MapData;
@@ -18,35 +75,19 @@ interface MapProps {
         gridCellsX?: number;
         gridCellsY?: number;
         mapsLocked?: boolean;
+        mapMaxScale?: number;
+        mapZoomFine?: boolean;
     };
     onOpenAoEPalette?: () => void;
+    /** Admin-only AI draft preview URL (authenticated). */
+    aiDraftUrl?: string | null;
+    showAiDraft?: boolean;
+    /**
+     * When set, this map is parented: local pose is relative to parent and
+     * display uses parentWorld ∘ relative.
+     */
+    parentWorld?: ParentWorldTransform | null;
 }
-
-// Update image source URL to include folder path if available
-const getMapImageUrl = (map: MapData) => {
-    const API_BASE_URL = getApiUrl();
-    const baseUrl = `${API_BASE_URL}/maps/file`;
-
-    // Add debugging log
-    console.log("Getting map URL for:", map);
-
-    if (map.folder) {
-        // Use both folder and filename but make sure to encode them correctly
-        // Using a different pattern that might be more reliable with the backend
-        const encodedPath = `${encodeURIComponent(map.folder)}/${encodeURIComponent(map.name)}`;
-        console.log(`Map in folder encoded path: ${encodedPath}`);
-
-        // Try alternative approach - send folder and filename separately
-        const url = `${baseUrl}/${encodedPath}`;
-        console.log("Final URL:", url);
-        return url;
-    }
-
-    console.log(`Map without folder: ${map.name}`);
-    const url = `${baseUrl}/${encodeURIComponent(map.name)}`;
-    console.log("Final URL:", url);
-    return url;
-};
 
 export const Map = memo(function Map({
     map,
@@ -56,20 +97,22 @@ export const Map = memo(function Map({
     zIndex,
     scale = 1,
     gridSettings,
-    onOpenAoEPalette
+    onOpenAoEPalette,
+    aiDraftUrl = null,
+    showAiDraft = false,
+    parentWorld = null,
 }: MapProps) {
+    const isParented = Boolean(map.parentMapKey && parentWorld);
     const [position, setPosition] = useState(map.data.position);
     const [rotation, setRotation] = useState(map.data.rotation || 0);
     const [mapScale, setMapScale] = useState(map.data.scale);
     const [currentDisplayPos, setCurrentDisplayPos] = useState({ x: 0, y: 0 });
-    const [highlightedMarkerId, setHighlightedMarkerId] = useState<string | null>(null);
     const [isMapDragging, setIsMapDragging] = useState(false);
 
     // Use refs for tracking state that shouldn't trigger re-renders
     const lastUpdateRef = useRef<number>(0);
     const isDraggingRef = useRef(false);
     const dragRef = useRef<HTMLDivElement>(null);
-    const imageRef = useRef<HTMLImageElement>(null);
     const mouseDragOffsetRef = useRef<{ x: number, y: number }>({ x: 0, y: 0 });
     const positionRef = useRef(position);
 
@@ -195,21 +238,55 @@ export const Map = memo(function Map({
         return mapScale;
     }, [mapScale, gridScaleFactor, map.data.useGridScaling]);
 
+    const composedDisplay = useMemo(() => {
+        if (!isParented || !parentWorld) {
+            return {
+                offsetX: currentDisplayPos.x,
+                offsetY: currentDisplayPos.y,
+                scale: getEffectiveScale() * (scale || 1),
+                rotation,
+            };
+        }
+        const screen = mapLocalToScreen(
+            position.x,
+            position.y,
+            parentWorld.offsetX,
+            parentWorld.offsetY,
+            parentWorld.scale,
+            parentWorld.rotation
+        );
+        return {
+            offsetX: screen.x,
+            offsetY: screen.y,
+            scale: parentWorld.scale * (mapScale || 1),
+            rotation: parentWorld.rotation + (rotation || 0),
+        };
+    }, [
+        isParented,
+        parentWorld,
+        currentDisplayPos,
+        getEffectiveScale,
+        scale,
+        rotation,
+        position,
+        mapScale,
+    ]);
+
     // Make sure image is consistently positioned in both admin and viewer modes
     // Use the same positioning logic regardless of mode
     const getImageStyle = useCallback(() => {
-        const effectiveScale = getEffectiveScale() * (scale || 1);
         return {
             position: 'absolute',
-            left: `${currentDisplayPos.x}px`,
-            top: `${currentDisplayPos.y}px`,
-            transform: `rotate(${rotation}deg) scale(${effectiveScale})`,
+            left: `${composedDisplay.offsetX}px`,
+            top: `${composedDisplay.offsetY}px`,
+            transform: `rotate(${composedDisplay.rotation}deg) scale(${composedDisplay.scale})`,
             transformOrigin: 'top left', // Use top left as transform origin consistently
             zIndex,
             opacity: map.data.isHidden ? (isViewerMode ? 0 : 0.4) : 1,
-            pointerEvents: map.data.isHidden ? (isViewerMode ? 'none' : 'auto') : 'auto'
+            pointerEvents: map.data.isHidden ? (isViewerMode ? 'none' : 'auto') : 'auto',
+            willChange: isMapDragging ? 'transform' : undefined,
         } as React.CSSProperties;
-    }, [currentDisplayPos, rotation, getEffectiveScale, scale, zIndex, map.data.isHidden, isViewerMode]);
+    }, [composedDisplay, zIndex, map.data.isHidden, isViewerMode, isMapDragging]);
 
     // Create a throttled update function to reduce number of updates
     const throttledUpdate = useCallback((updateData: Partial<MapData['data']>) => {
@@ -253,9 +330,34 @@ export const Map = memo(function Map({
 
         e.preventDefault();
 
-        // Get current mouse position
         const mouseX = e.clientX;
         const mouseY = e.clientY;
+
+        if (isParented && parentWorld) {
+            const screenPos = {
+                x: mouseX - mouseDragOffsetRef.current.x,
+                y: mouseY - mouseDragOffsetRef.current.y,
+            };
+            const local = screenToMapLocal(
+                screenPos.x,
+                screenPos.y,
+                parentWorld.offsetX,
+                parentWorld.offsetY,
+                parentWorld.scale,
+                parentWorld.rotation
+            );
+            setPosition(local);
+            positionRef.current = local;
+            liveSync.throttledLive({
+                ...map,
+                data: {
+                    ...map.data,
+                    position: local,
+                    useGridCoordinates: false,
+                },
+            });
+            return;
+        }
 
         // Apply the offset to keep the map at the same relative position under the cursor
         const gridPos = pixelToGridCoords({
@@ -280,7 +382,7 @@ export const Map = memo(function Map({
                 useGridCoordinates: true,
             },
         });
-    }, [map, pixelToGridCoords, gridCoordsToPixel, liveSync]);
+    }, [map, pixelToGridCoords, gridCoordsToPixel, liveSync, isParented, parentWorld]);
 
     // When mouse is released
     const handleMouseUp = useCallback(() => {
@@ -290,7 +392,7 @@ export const Map = memo(function Map({
                 data: {
                     ...map.data,
                     position: positionRef.current,
-                    useGridCoordinates: true,
+                    useGridCoordinates: isParented ? false : true,
                 },
             });
 
@@ -298,7 +400,7 @@ export const Map = memo(function Map({
             setIsMapDragging(false);
             document.body.style.cursor = 'default';
         }
-    }, [map, liveSync]);
+    }, [map, liveSync, isParented]);
 
     // Handle escape key to cancel dragging
     const handleKeyDown = useCallback((e: KeyboardEvent) => {
@@ -334,8 +436,8 @@ export const Map = memo(function Map({
 
         // Calculate the offset between mouse and current display position
         mouseDragOffsetRef.current = {
-            x: e.clientX - currentDisplayPos.x,
-            y: e.clientY - currentDisplayPos.y
+            x: e.clientX - composedDisplay.offsetX,
+            y: e.clientY - composedDisplay.offsetY
         };
 
         isDraggingRef.current = true;
@@ -348,56 +450,109 @@ export const Map = memo(function Map({
         window.addEventListener('keydown', handleKeyDown);
     };
 
-    // Handle wheel events for scaling and rotation
+    // Handle wheel events for scaling and rotation (pivot under cursor)
     const handleWheel = (e: React.WheelEvent) => {
         if (!isActive || isViewerMode || mapsLocked) return;
 
         e.preventDefault();
 
-        // Hold shift to rotate, otherwise scale
-        if (e.shiftKey) {
-            const delta = e.deltaY > 0 ? -5 : 5;
-            const newRotation = (rotation + delta) % 360;
+        const fine = gridSettings?.mapZoomFine === true;
+
+        if (isParented && parentWorld) {
+            let newRotation = rotation;
+            let newMapScale = mapScale;
+            const update: Partial<MapData['data']> = {};
+            if (e.shiftKey) {
+                const step = fine ? MAP_ROTATE_STEP_FINE : MAP_ROTATE_STEP;
+                const delta = e.deltaY > 0 ? -step : step;
+                newRotation = ((rotation + delta) % 360 + 360) % 360;
+                update.rotation = newRotation;
+            } else {
+                const step = fine ? MAP_ZOOM_STEP_FINE : MAP_ZOOM_STEP;
+                const delta = e.deltaY > 0 ? -step : step;
+                const maxScale = Math.min(
+                    50,
+                    Math.max(1, gridSettings?.mapMaxScale ?? MAP_DEFAULT_MAX_SCALE),
+                );
+                newMapScale = Math.min(maxScale, Math.max(MAP_MIN_SCALE, mapScale + delta));
+                update.scale = newMapScale;
+            }
             setRotation(newRotation);
-            throttledUpdate({ rotation: newRotation });
-        } else {
-            const delta = e.deltaY > 0 ? -0.05 : 0.05;
-
-            // Calculate new scale value (as a base scale without grid factor)
-            const newScale = Math.max(0.1, mapScale + delta);
-            setMapScale(newScale);
-
-            // Update with the new scale and flag for grid scaling
+            setMapScale(newMapScale);
             throttledUpdate({
-                scale: newScale,
-                useGridScaling: true
+                ...update,
+                useGridCoordinates: false,
             });
+            return;
         }
+
+        const displayScale = scale || 1;
+        const oldEffective = getEffectiveScale() * displayScale;
+        const oldOffset = currentDisplayPos;
+        const pointer = { x: e.clientX, y: e.clientY };
+        const local = screenToMapLocal(
+            pointer.x,
+            pointer.y,
+            oldOffset.x,
+            oldOffset.y,
+            oldEffective,
+            rotation,
+        );
+
+        let newRotation = rotation;
+        let newMapScale = mapScale;
+        let newEffective = oldEffective;
+        const update: Partial<MapData['data']> = {};
+
+        if (e.shiftKey) {
+            const step = fine ? MAP_ROTATE_STEP_FINE : MAP_ROTATE_STEP;
+            const delta = e.deltaY > 0 ? -step : step;
+            newRotation = ((rotation + delta) % 360 + 360) % 360;
+            update.rotation = newRotation;
+        } else {
+            const step = fine ? MAP_ZOOM_STEP_FINE : MAP_ZOOM_STEP;
+            const delta = e.deltaY > 0 ? -step : step;
+            const maxScale = Math.min(
+                50,
+                Math.max(1, gridSettings?.mapMaxScale ?? MAP_DEFAULT_MAX_SCALE),
+            );
+            newMapScale = Math.min(maxScale, Math.max(MAP_MIN_SCALE, mapScale + delta));
+            // Zoom always enables grid-relative scaling
+            newEffective = newMapScale * gridScaleFactor * displayScale;
+            update.scale = newMapScale;
+            update.useGridScaling = true;
+        }
+
+        // Keep the map-local point under the cursor fixed by adjusting top-left offset
+        const projected = mapLocalToScreen(
+            local.x,
+            local.y,
+            oldOffset.x,
+            oldOffset.y,
+            newEffective,
+            newRotation,
+        );
+        const newPixelPos = {
+            x: oldOffset.x + (pointer.x - projected.x),
+            y: oldOffset.y + (pointer.y - projected.y),
+        };
+        const newGridPos = pixelToGridCoords(newPixelPos);
+
+        setRotation(newRotation);
+        setMapScale(newMapScale);
+        setPosition(newGridPos);
+        positionRef.current = newGridPos;
+        setCurrentDisplayPos(newPixelPos);
+
+        throttledUpdate({
+            ...update,
+            position: newGridPos,
+            useGridCoordinates: true,
+        });
     };
-
-    // Get the map's URL
-    const getMapUrl = () => {
-        const folder = map.folder?.replace(/^\/+/, '') ?? '';
-        const filePath = folder
-            ? `${folder}/${encodeURIComponent(map.name)}`
-            : encodeURIComponent(map.name);
-        return `${getApiUrl()}/maps/file/${filePath}`;
-    };
-
-
-
-    // Handler for highlighting a marker
-    const handleHighlightMarker = useCallback((markerId: string) => {
-        setHighlightedMarkerId(markerId);
-
-        // Clear the highlight after a short delay
-        setTimeout(() => {
-            setHighlightedMarkerId(null);
-        }, 2100); // Slightly longer than the animation duration
-    }, []);
 
     // For rendering, use the calculated display position
-    const effectiveScale = getEffectiveScale();
+    const effectiveScale = composedDisplay.scale;
 
     // Handle double click to open AoE palette
     const handleDoubleClick = (e: React.MouseEvent) => {
@@ -421,14 +576,23 @@ export const Map = memo(function Map({
                 onDoubleClick={handleDoubleClick}
                 title={mapsLocked && isActive ? 'Maps are locked' : undefined}
             >
-                <img
-                    ref={imageRef}
-                    src={getMapUrl()}
+                <MapTileLayer
+                    mapName={map.name}
+                    folder={map.folder}
+                    effectiveScale={effectiveScale}
+                    offsetX={currentDisplayPos.x}
+                    offsetY={currentDisplayPos.y}
+                    rotationDeg={rotation}
                     alt={map.name}
-                    className="max-w-none pointer-events-none"
-                    style={{ display: 'block' }}
-                    onDragStart={e => e.preventDefault()}
                 />
+
+                {showAiDraft && aiDraftUrl && (
+                    <AuthedImage
+                        src={aiDraftUrl}
+                        alt="AI draft preview"
+                        className="absolute inset-0 h-full w-full object-fill pointer-events-none ring-2 ring-amber-400/80"
+                    />
+                )}
 
                 {/* Show a visual indicator for hidden maps */}
                 {map.data.isHidden && (
