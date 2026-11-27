@@ -21,8 +21,8 @@ export const GameboardIconButton = React.forwardRef<
       variant="ghost"
       size="icon"
       className={cn(
-        'h-9 w-9 transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring',
-        active && 'bg-accent/30 ring-2 ring-primary/50',
+        'h-9 w-9 rounded-full transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring',
+        active && 'bg-primary/20 text-primary',
         className
       )}
       data-active={active ? '' : undefined}

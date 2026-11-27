@@ -32,7 +32,7 @@ export const GameboardDock: React.FC<GameboardDockProps> = ({
     <TooltipProvider>
       <div
         className={cn(
-          'glass-panel flex flex-row items-center gap-0.5 rounded-full px-1.5 py-1',
+          'glass-panel flex flex-row items-center gap-1 rounded-full px-1.5 py-1',
           className
         )}
       >

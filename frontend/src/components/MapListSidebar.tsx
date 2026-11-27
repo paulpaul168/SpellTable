@@ -189,6 +189,13 @@ export const MapListSidebar: React.FC<MapListSidebarProps> = ({
             <GlassPanel
                 title="Maps"
                 edge="right"
+                storageKey="maps"
+                defaultWidth={320}
+                defaultHeight={Math.round(
+                    typeof window !== 'undefined'
+                        ? window.innerHeight * 0.8
+                        : 560
+                )}
                 onClose={onClose}
                 headerActions={
                     <>

@@ -378,6 +378,13 @@ export const MapInpaintTool: React.FC<MapInpaintToolProps> = ({
                 <GlassPanel
                     title="AI inpaint"
                     edge="left"
+                    storageKey="ai-inpaint"
+                    defaultWidth={320}
+                    defaultHeight={Math.round(
+                        typeof window !== 'undefined'
+                            ? window.innerHeight * 0.8
+                            : 560
+                    )}
                     onClose={onClose}
                     footer={
                         <div className="flex flex-col gap-2">

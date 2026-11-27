@@ -1035,7 +1035,13 @@ export const InitiativeSidebar = forwardRef<
                 <GlassPanel
                     title="Initiative"
                     edge="bottom-left"
-                    className="!w-[34rem] max-w-[95vw]"
+                    storageKey="initiative"
+                    defaultWidth={544}
+                    defaultHeight={Math.round(
+                        typeof window !== 'undefined'
+                            ? window.innerHeight * 0.55
+                            : 480
+                    )}
                     onClose={onClose}
                     headerActions={
                         <>
@@ -1269,8 +1275,15 @@ export const InitiativeSidebar = forwardRef<
                 <GlassPanel
                     title={focusedEnemy.name || 'Enemy'}
                     edge="right"
+                    storageKey="enemy-stats"
+                    defaultWidth={352}
+                    defaultHeight={Math.round(
+                        typeof window !== 'undefined'
+                            ? window.innerHeight * 0.5
+                            : 400
+                    )}
                     onClose={onCloseEnemyStatBlock}
-                    className="!top-1/2 !h-[50vh] !max-h-[50vh] !w-[22rem] !-translate-y-1/2 sm:!w-96"
+                    className="!top-1/2 !-translate-y-1/2"
                 >
                     <EnemyCombatPanel
                         entry={focusedEnemy}

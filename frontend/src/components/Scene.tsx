@@ -64,6 +64,7 @@ import { EncounterHistoryEntry, InitiativeEntry } from '@/types/map';
 import { SceneManagement } from './SceneManagement';
 import { Soundboard } from './Soundboard';
 import { cn } from '@/lib/utils';
+import { getJsonCookie, setJsonCookie } from '@/lib/cookies';
 import { InitiativeIndicator } from './InitiativeIndicator';
 import { AoEMarker } from './AoEMarker';
 import { CombatantToken } from './CombatantToken';
@@ -168,6 +169,36 @@ const SceneOperationStatusDialog: React.FC<SceneOperationStatusDialogProps> = ({
     );
 };
 
+const DOCK_COOKIE = 'spelltable_dock';
+
+type DockCookieState = {
+    showMapList: boolean;
+    showInitiative: boolean;
+    showEnemyStatBlock: boolean;
+    isSoundboardOpen: boolean;
+    isCleanLayout: boolean;
+    isAoEPaletteOpen: boolean;
+    isFogOfWarPaletteOpen: boolean;
+    isAiInpaintOpen: boolean;
+};
+
+const DEFAULT_DOCK_COOKIE: DockCookieState = {
+    showMapList: false,
+    showInitiative: true,
+    showEnemyStatBlock: true,
+    isSoundboardOpen: false,
+    isCleanLayout: false,
+    isAoEPaletteOpen: false,
+    isFogOfWarPaletteOpen: false,
+    isAiInpaintOpen: false,
+};
+
+function readDockCookie(): DockCookieState {
+    const stored = getJsonCookie<Partial<DockCookieState>>(DOCK_COOKIE);
+    if (!stored) return { ...DEFAULT_DOCK_COOKIE };
+    return { ...DEFAULT_DOCK_COOKIE, ...stored };
+}
+
 export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, initialDisplayScale = 1.0 }) => {
     const { toast } = useToast();
     const { user, logout, isAdmin: isUserAdmin } = useAuth();
@@ -212,15 +243,30 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         message: string;
     } | null>(null);
     const [isViewerMode] = useState(false);
-    const [showMapList, setShowMapList] = useState(false);
-    const [showInitiative, setShowInitiative] = useState(true);
-    const [showEnemyStatBlock, setShowEnemyStatBlock] = useState(true);
+    const [showMapList, setShowMapList] = useState(DEFAULT_DOCK_COOKIE.showMapList);
+    const [showInitiative, setShowInitiative] = useState(
+        DEFAULT_DOCK_COOKIE.showInitiative
+    );
+    const [showEnemyStatBlock, setShowEnemyStatBlock] = useState(
+        DEFAULT_DOCK_COOKIE.showEnemyStatBlock
+    );
     const [isSceneManagementOpen, setIsSceneManagementOpen] = useState(false);
-    const [isSoundboardOpen, setIsSoundboardOpen] = useState(false);
-    const [isCleanLayout, setIsCleanLayout] = useState(false);
-    const [isAoEPaletteOpen, setIsAoEPaletteOpen] = useState(false);
-    const [isFogOfWarPaletteOpen, setIsFogOfWarPaletteOpen] = useState(false);
-    const [isAiInpaintOpen, setIsAiInpaintOpen] = useState(false);
+    const [isSoundboardOpen, setIsSoundboardOpen] = useState(
+        DEFAULT_DOCK_COOKIE.isSoundboardOpen
+    );
+    const [isCleanLayout, setIsCleanLayout] = useState(
+        DEFAULT_DOCK_COOKIE.isCleanLayout
+    );
+    const [isAoEPaletteOpen, setIsAoEPaletteOpen] = useState(
+        DEFAULT_DOCK_COOKIE.isAoEPaletteOpen
+    );
+    const [isFogOfWarPaletteOpen, setIsFogOfWarPaletteOpen] = useState(
+        DEFAULT_DOCK_COOKIE.isFogOfWarPaletteOpen
+    );
+    const [isAiInpaintOpen, setIsAiInpaintOpen] = useState(
+        DEFAULT_DOCK_COOKIE.isAiInpaintOpen
+    );
+    const [dockCookieReady, setDockCookieReady] = useState(false);
     const [comfyEnabled, setComfyEnabled] = useState(false);
     const [mapAiDraft, setMapAiDraft] = useState<ActiveMapDraft | null>(null);
     const [showAiDraft, setShowAiDraft] = useState(true);
@@ -273,6 +319,43 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
             setMovementPreviewPoint(null);
         }
     }, [currentTurnEntryId]);
+
+    useEffect(() => {
+        const stored = readDockCookie();
+        setShowMapList(stored.showMapList);
+        setShowInitiative(stored.showInitiative);
+        setShowEnemyStatBlock(stored.showEnemyStatBlock);
+        setIsSoundboardOpen(stored.isSoundboardOpen);
+        setIsCleanLayout(stored.isCleanLayout);
+        setIsAoEPaletteOpen(stored.isAoEPaletteOpen);
+        setIsFogOfWarPaletteOpen(stored.isFogOfWarPaletteOpen);
+        setIsAiInpaintOpen(stored.isAiInpaintOpen);
+        setDockCookieReady(true);
+    }, []);
+
+    useEffect(() => {
+        if (!dockCookieReady) return;
+        setJsonCookie(DOCK_COOKIE, {
+            showMapList,
+            showInitiative,
+            showEnemyStatBlock,
+            isSoundboardOpen,
+            isCleanLayout,
+            isAoEPaletteOpen,
+            isFogOfWarPaletteOpen,
+            isAiInpaintOpen,
+        } satisfies DockCookieState);
+    }, [
+        dockCookieReady,
+        showMapList,
+        showInitiative,
+        showEnemyStatBlock,
+        isSoundboardOpen,
+        isCleanLayout,
+        isAoEPaletteOpen,
+        isFogOfWarPaletteOpen,
+        isAiInpaintOpen,
+    ]);
 
     const movementTrail = useMemo(
         () =>
