@@ -18,6 +18,7 @@ import { cn } from '../lib/utils';
 import { createThrottledLiveSync, type LiveSyncOptions } from '@/utils/liveSync';
 import { COMBATANT_TOKEN_Z_INDEX } from '@/utils/playAreaLayers';
 import type { MeasurePoint } from '@/utils/measureDistance';
+import { Eye, EyeOff } from 'lucide-react';
 
 /** Closes any other token's open context menu before opening a new one. */
 let closeOtherTokenMenus: (() => void) | null = null;
@@ -379,6 +380,8 @@ export const CombatantToken = memo(function CombatantToken({
             ? COMBATANT_TOKEN_Z_INDEX.highlighted
             : COMBATANT_TOKEN_Z_INDEX.default;
 
+    if (!isAdmin && entry.hiddenFromPlayers) return null;
+
     return (
         <div
             ref={tokenRef}
@@ -513,6 +516,35 @@ export const CombatantToken = memo(function CombatantToken({
                                     onClick={resetToTurnStart}
                                 >
                                     Reset to turn start
+                                </button>
+                            </>
+                        )}
+                        {!entry.isPlayer && (
+                            <>
+                                <div className="my-1 h-px bg-border" />
+                                <button
+                                    type="button"
+                                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent"
+                                    onClick={() => {
+                                        onUpdate({
+                                            ...entry,
+                                            hiddenFromPlayers:
+                                                !entry.hiddenFromPlayers,
+                                        });
+                                        setContextMenu(null);
+                                        if (closeOtherTokenMenus === closeThisMenu) {
+                                            closeOtherTokenMenus = null;
+                                        }
+                                    }}
+                                >
+                                    {entry.hiddenFromPlayers ? (
+                                        <Eye className="h-3.5 w-3.5" />
+                                    ) : (
+                                        <EyeOff className="h-3.5 w-3.5" />
+                                    )}
+                                    {entry.hiddenFromPlayers
+                                        ? 'Show to players'
+                                        : 'Hide from players'}
                                 </button>
                             </>
                         )}

@@ -42,6 +42,7 @@ export function ViewerPlayArea({
     const movementPath = currentTurnEntry?.turnMovementPath ?? [];
     const showMovementTrail =
         scene.gridSettings.showMovementTrailToPlayers !== false &&
+        !currentTurnEntry?.hiddenFromPlayers &&
         movementPath.length > 0;
 
     const movementPreviewPoint = useMemo(() => {
@@ -196,7 +197,12 @@ export function ViewerPlayArea({
                 style={{ zIndex: playAreaLayerZIndex(scene.maps?.length ?? 0, 'tokens') }}
             >
                 {scene.initiativeOrder
-                    .filter((e) => e.mapPosition && !e.isKilled)
+                    .filter(
+                        (e) =>
+                            e.mapPosition &&
+                            !e.isKilled &&
+                            !e.hiddenFromPlayers
+                    )
                     .sort((a, b) => Number(a.isCurrentTurn) - Number(b.isCurrentTurn))
                     .map((entry) => (
                         <CombatantToken

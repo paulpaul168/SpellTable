@@ -55,7 +55,9 @@ function EnemyHealthDots({
     entry: InitiativeEntry;
     large?: boolean;
 }) {
-    if (entry.isPlayer || entry.hp === undefined) return null;
+    if (entry.isPlayer || entry.hiddenFromPlayers || entry.hp === undefined) {
+        return null;
+    }
 
     const filled = enemyHealthPips(entry);
 
@@ -190,19 +192,32 @@ export const InitiativeViewerPanel: React.FC<InitiativeViewerPanelProps> = ({
                                 >
                                     Active turn · Initiative {currentEntry.initiative}
                                 </p>
-                                <p
-                                    className={cn(
-                                        'truncate font-bold tracking-tight',
-                                        large
-                                            ? 'text-4xl xl:text-5xl'
-                                            : 'text-3xl lg:text-4xl',
-                                        currentEntry.isPlayer
-                                            ? 'text-foreground'
-                                            : 'text-red-200'
-                                    )}
-                                >
-                                    {currentEntry.name}
-                                </p>
+                                {currentEntry.hiddenFromPlayers ? (
+                                    <span
+                                        className={cn(
+                                            'mt-1 block rounded-sm bg-white',
+                                            large
+                                                ? 'h-10 w-48 xl:h-12 xl:w-56'
+                                                : 'h-8 w-40 lg:h-10 lg:w-48'
+                                        )}
+                                        role="img"
+                                        aria-label="Hidden combatant"
+                                    />
+                                ) : (
+                                    <p
+                                        className={cn(
+                                            'truncate font-bold tracking-tight',
+                                            large
+                                                ? 'text-4xl xl:text-5xl'
+                                                : 'text-3xl lg:text-4xl',
+                                            currentEntry.isPlayer
+                                                ? 'text-foreground'
+                                                : 'text-red-200'
+                                        )}
+                                    >
+                                        {currentEntry.name}
+                                    </p>
+                                )}
                             </div>
                         </div>
                         <EnemyHealthDots entry={currentEntry} large={large} />
@@ -295,18 +310,33 @@ export const InitiativeViewerPanel: React.FC<InitiativeViewerPanelProps> = ({
                                             aria-hidden
                                         />
                                     )}
-                                    <span
-                                        className={cn(
-                                            'truncate font-medium',
-                                            large ? 'text-xl' : 'text-base lg:text-lg',
-                                            entry.isKilled && 'line-through',
-                                            entry.isPlayer
-                                                ? 'text-foreground'
-                                                : 'text-red-200'
-                                        )}
-                                    >
-                                        {entry.name}
-                                    </span>
+                                    {entry.hiddenFromPlayers ? (
+                                        <span
+                                            className={cn(
+                                                'rounded-sm bg-white',
+                                                large
+                                                    ? 'h-5 w-36'
+                                                    : 'h-4 w-28 lg:h-5 lg:w-32'
+                                            )}
+                                            role="img"
+                                            aria-label="Hidden combatant"
+                                        />
+                                    ) : (
+                                        <span
+                                            className={cn(
+                                                'truncate font-medium',
+                                                large
+                                                    ? 'text-xl'
+                                                    : 'text-base lg:text-lg',
+                                                entry.isKilled && 'line-through',
+                                                entry.isPlayer
+                                                    ? 'text-foreground'
+                                                    : 'text-red-200'
+                                            )}
+                                        >
+                                            {entry.name}
+                                        </span>
+                                    )}
                                 </div>
                                 <EnemyHealthDots entry={entry} />
                             </div>

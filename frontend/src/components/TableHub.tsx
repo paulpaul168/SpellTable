@@ -115,9 +115,11 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
         return () => document.removeEventListener('fullscreenchange', onFs);
     }, []);
 
-    // Clear focus when that combatant leaves the order
+    // Clear focus when that combatant leaves the order or is hidden from players
     useEffect(() => {
-        if (focusedId && !entries.some((e) => e.id === focusedId)) {
+        if (!focusedId) return;
+        const focused = entries.find((e) => e.id === focusedId);
+        if (!focused || focused.hiddenFromPlayers) {
             setFocusedId(null);
         }
     }, [entries, focusedId]);
@@ -178,39 +180,48 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
                 publicUrl: false,
             };
         }
-        if (focusedEntry?.imagePath) {
+        const visibleFocused =
+            focusedEntry && !focusedEntry.hiddenFromPlayers
+                ? focusedEntry
+                : null;
+        const visibleCurrent =
+            currentEntry && !currentEntry.hiddenFromPlayers
+                ? currentEntry
+                : null;
+
+        if (visibleFocused?.imagePath) {
             return {
                 kind: 'focus' as const,
-                title: focusedEntry.name,
-                url: combatantArtUrl(focusedEntry),
-                entry: focusedEntry,
+                title: visibleFocused.name,
+                url: combatantArtUrl(visibleFocused),
+                entry: visibleFocused,
                 publicUrl: true,
             };
         }
-        if (focusedEntry) {
+        if (visibleFocused) {
             return {
                 kind: 'focus' as const,
-                title: focusedEntry.name,
+                title: visibleFocused.name,
                 url: null as string | null,
-                entry: focusedEntry,
+                entry: visibleFocused,
                 publicUrl: false,
             };
         }
-        if (autoShow && currentEntry?.imagePath) {
+        if (autoShow && visibleCurrent?.imagePath) {
             return {
                 kind: 'auto' as const,
-                title: currentEntry.name,
-                url: combatantArtUrl(currentEntry),
-                entry: currentEntry,
+                title: visibleCurrent.name,
+                url: combatantArtUrl(visibleCurrent),
+                entry: visibleCurrent,
                 publicUrl: true,
             };
         }
-        if (currentEntry) {
+        if (visibleCurrent) {
             return {
                 kind: 'turn' as const,
-                title: currentEntry.name,
+                title: visibleCurrent.name,
                 url: null as string | null,
-                entry: currentEntry,
+                entry: visibleCurrent,
                 publicUrl: false,
             };
         }
@@ -375,11 +386,12 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
                                 entries={entries}
                                 large
                                 selectedId={focusedId}
-                                onSelectEntry={(entry) =>
+                                onSelectEntry={(entry) => {
+                                    if (entry.hiddenFromPlayers) return;
                                     setFocusedId((id) =>
                                         id === entry.id ? null : entry.id
-                                    )
-                                }
+                                    );
+                                }}
                                 className="h-full min-h-0 flex flex-col"
                                 listClassName="min-h-0 flex-1"
                             />
