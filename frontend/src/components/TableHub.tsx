@@ -380,7 +380,8 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
                                         id === entry.id ? null : entry.id
                                     )
                                 }
-                                listClassName="max-h-[calc(100dvh-16rem)]"
+                                className="h-full min-h-0 flex flex-col"
+                                listClassName="min-h-0 flex-1"
                             />
                         </div>
                     </section>

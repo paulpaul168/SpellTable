@@ -14,6 +14,8 @@ interface InitiativeViewerPanelProps {
     onSelectEntry?: (entry: InitiativeEntry) => void;
     /** Override list max-height classes. */
     listClassName?: string;
+    /** Extra classes for the root flex column (e.g. fill parent height). */
+    className?: string;
 }
 
 function scrollRowIntoListCenter(
@@ -92,6 +94,7 @@ export const InitiativeViewerPanel: React.FC<InitiativeViewerPanelProps> = ({
     selectedId = null,
     onSelectEntry,
     listClassName,
+    className,
 }) => {
     const sorted = useMemo(() => sortByInitiative(entries), [entries]);
     const currentEntry = sorted.find((e) => e.isCurrentTurn);
@@ -156,7 +159,13 @@ export const InitiativeViewerPanel: React.FC<InitiativeViewerPanelProps> = ({
     }
 
     return (
-        <div className={cn('flex w-full flex-col', large ? 'gap-5' : 'gap-4')}>
+        <div
+            className={cn(
+                'flex w-full flex-col',
+                large ? 'gap-5' : 'gap-4',
+                className
+            )}
+        >
             {currentEntry && (
                 <div
                     className={cn(
