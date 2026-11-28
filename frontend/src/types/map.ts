@@ -34,6 +34,8 @@ export interface InitiativeEntry {
     hp?: number;
     initialHP?: number;
     isKilled: boolean;
+    /** When true, viewers/table hide token, health, and identifiable name/art; DM still sees full data. */
+    hiddenFromPlayers?: boolean;
     mapPosition?: MapPosition;
     /** Grid footprint (cells per side): 1 = Medium 5ft, 2 = Large 10ft, 3 = Huge 15ft. */
     tokenFootprint?: 1 | 2 | 3;

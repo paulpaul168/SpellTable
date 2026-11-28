@@ -1166,6 +1166,15 @@ export const InitiativeSidebar = forwardRef<
                                             >
                                                 {entry.name}
                                             </span>
+                                            {entry.hiddenFromPlayers && (
+                                                <span
+                                                    className="inline-flex shrink-0 items-center gap-1 rounded border border-border/60 bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground"
+                                                    title="Hidden from players"
+                                                >
+                                                    <EyeOff className="h-3 w-3" />
+                                                    Invis
+                                                </span>
+                                            )}
                                         </div>
                                         <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                                             {!entry.isPlayer && entry.hp !== undefined && (
@@ -1682,17 +1691,39 @@ export const InitiativeSidebar = forwardRef<
                                         Edit
                                     </button>
                                     {!menuEntry.isPlayer && (
-                                        <button
-                                            type="button"
-                                            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent"
-                                            onClick={() => {
-                                                setArtDialogEntryId(menuEntry.id);
-                                                setEntryContextMenu(null);
-                                            }}
-                                        >
-                                            <ImageIcon className="h-3.5 w-3.5" />
-                                            Fetch monster art…
-                                        </button>
+                                        <>
+                                            <button
+                                                type="button"
+                                                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent"
+                                                onClick={() => {
+                                                    patchEntry(menuEntry.id, {
+                                                        hiddenFromPlayers:
+                                                            !menuEntry.hiddenFromPlayers,
+                                                    });
+                                                    setEntryContextMenu(null);
+                                                }}
+                                            >
+                                                {menuEntry.hiddenFromPlayers ? (
+                                                    <Eye className="h-3.5 w-3.5" />
+                                                ) : (
+                                                    <EyeOff className="h-3.5 w-3.5" />
+                                                )}
+                                                {menuEntry.hiddenFromPlayers
+                                                    ? 'Show to players'
+                                                    : 'Hide from players'}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent"
+                                                onClick={() => {
+                                                    setArtDialogEntryId(menuEntry.id);
+                                                    setEntryContextMenu(null);
+                                                }}
+                                            >
+                                                <ImageIcon className="h-3.5 w-3.5" />
+                                                Fetch monster art…
+                                            </button>
+                                        </>
                                     )}
                                     {menuEntry.isPlayer && (
                                         <>
