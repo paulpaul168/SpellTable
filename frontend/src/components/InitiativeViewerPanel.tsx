@@ -37,16 +37,6 @@ function sortByInitiative(entries: InitiativeEntry[]): InitiativeEntry[] {
     return [...entries].sort((a, b) => b.initiative - a.initiative);
 }
 
-function getNextEntry(
-    sorted: InitiativeEntry[],
-    current: InitiativeEntry
-): InitiativeEntry | null {
-    const index = sorted.findIndex((e) => e.id === current.id);
-    if (index === -1 || sorted.length < 2) return null;
-    const next = sorted[(index + 1) % sorted.length];
-    return next.id === current.id ? null : next;
-}
-
 /** Coarse 0–4 health pips from current vs max HP (no numeric display). */
 function enemyHealthPips(entry: InitiativeEntry): number {
     if (entry.isKilled) return 0;
@@ -58,14 +48,23 @@ function enemyHealthPips(entry: InitiativeEntry): number {
     return Math.min(4, Math.ceil(ratio * 4));
 }
 
-function EnemyHealthDots({ entry }: { entry: InitiativeEntry }) {
+function EnemyHealthDots({
+    entry,
+    large = false,
+}: {
+    entry: InitiativeEntry;
+    large?: boolean;
+}) {
     if (entry.isPlayer || entry.hp === undefined) return null;
 
     const filled = enemyHealthPips(entry);
 
     return (
         <div
-            className="flex shrink-0 items-center gap-1"
+            className={cn(
+                'flex shrink-0 items-center',
+                large ? 'gap-1.5' : 'gap-1'
+            )}
             role="img"
             aria-label={
                 entry.isKilled
@@ -77,7 +76,8 @@ function EnemyHealthDots({ entry }: { entry: InitiativeEntry }) {
                 <span
                     key={i}
                     className={cn(
-                        'h-2.5 w-2.5 rounded-full border',
+                        'rounded-full border',
+                        large ? 'h-3.5 w-3.5' : 'h-2.5 w-2.5',
                         i < filled
                             ? 'border-red-400 bg-red-500'
                             : 'border-red-900/60 bg-red-950/40'
@@ -98,7 +98,6 @@ export const InitiativeViewerPanel: React.FC<InitiativeViewerPanelProps> = ({
 }) => {
     const sorted = useMemo(() => sortByInitiative(entries), [entries]);
     const currentEntry = sorted.find((e) => e.isCurrentTurn);
-    const nextEntry = currentEntry ? getNextEntry(sorted, currentEntry) : null;
     const listRef = useRef<HTMLDivElement>(null);
     const currentRowRef = useRef<HTMLDivElement | null>(null);
     const prevCurrentIdRef = useRef<string | null>(null);
@@ -206,29 +205,7 @@ export const InitiativeViewerPanel: React.FC<InitiativeViewerPanelProps> = ({
                                 </p>
                             </div>
                         </div>
-                        {nextEntry && (
-                            <div className="text-right">
-                                <p
-                                    className={cn(
-                                        'font-medium text-muted-foreground',
-                                        large ? 'text-base' : 'text-sm'
-                                    )}
-                                >
-                                    Next
-                                </p>
-                                <p
-                                    className={cn(
-                                        'font-medium',
-                                        large ? 'text-2xl' : 'text-lg',
-                                        nextEntry.isPlayer
-                                            ? 'text-foreground'
-                                            : 'text-red-200'
-                                    )}
-                                >
-                                    {nextEntry.name}
-                                </p>
-                            </div>
-                        )}
+                        <EnemyHealthDots entry={currentEntry} large={large} />
                     </div>
                 </div>
             )}
