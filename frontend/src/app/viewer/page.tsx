@@ -1,27 +1,15 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Scene as SceneType } from '../../types/map';
-import { Map } from '../../components/Map';
 import { websocketService } from '../../services/websocket';
-import { InitiativeIndicator } from '../../components/InitiativeIndicator';
-import { AoEMarker } from '../../components/AoEMarker';
-import { FogOfWar } from '../../components/FogOfWar';
-import { CombatantToken } from '../../components/CombatantToken';
-import { TokenMovementTrail } from '../../components/TokenMovementTrail';
 import { RippleViewer } from '../../components/RippleViewer';
-import { NightModeOverlay } from '../../components/NightModeOverlay';
 import { ProtectedRoute } from '../../components/ProtectedRoute';
 import { ScreenShareOverlay } from '../../components/ScreenShareOverlay';
-import { useAuth } from '../../contexts/AuthContext';
+import { ViewerPlayArea } from '../../components/ViewerPlayArea';
 import { useScreenShareViewer } from '@/hooks/useScreenShareViewer';
 import { Button } from '../../components/ui/button';
 import { getPlayAreaRect, migrateAoEMarkers } from '@/utils/aoeCoordinates';
-import { useNightMode } from '@/hooks/useNightMode';
-import { playAreaLayerZIndex } from '@/utils/playAreaLayers';
-import { computeTurnMovementTrail, getLiveMovementPreviewPoint } from '@/utils/turnMovementTrail';
-import { mapKeyOf } from '@/utils/mapUrls';
-import { mapsByKeyMap, resolveWorldTransform } from '@/utils/mapParenting';
 
 function withMigratedAoEMarkers(
     scene: SceneType,
@@ -53,9 +41,7 @@ const initialScene: SceneType = {
 };
 
 export default function ViewerPage() {
-    const { user, logout } = useAuth();
     const [scene, setScene] = useState<SceneType>(initialScene);
-    const [connectionStatus, setConnectionStatus] = useState('connecting');
     const [highlightedMarkerId, setHighlightedMarkerId] = useState<string | null>(null);
     const [isViewerBlanked, setIsViewerBlanked] = useState(false);
     const [isViewerRotated, setIsViewerRotated] = useState(false);
@@ -64,7 +50,6 @@ export default function ViewerPage() {
     // Use fixed 1.0 scale to match admin view exactly
     const displayScale = 1.0;
     const playAreaRef = useRef<HTMLDivElement>(null);
-    const { isDarkMode, brightness } = useNightMode({ broadcast: false });
 
     const applySceneWithAoEMigration = useCallback(
         (nextScene: SceneType): SceneType =>
@@ -106,8 +91,6 @@ export default function ViewerPage() {
                 }
 
                 setScene(applySceneWithAoEMigration(updatedScene));
-            } else if (data.type === 'connection_status') {
-                setConnectionStatus(data.status || 'unknown');
             } else if (data.type === 'display_scale_update') {
                 // Fixed scale, ignoring scale updates from server
             } else if (data.type === 'highlight_marker' && data.markerId) {
@@ -131,10 +114,6 @@ export default function ViewerPage() {
             } else if (data.type === 'unrotate_viewer') {
                 console.log('Viewer received unrotate_viewer command');
                 setIsViewerRotated(false);
-            } else if (data.type === 'test_ping') {
-                // console.log('Viewer received test ping from admin:', data);
-            } else {
-                // console.log('Viewer received unhandled message type:', data.type, data);
             }
         });
 
@@ -142,12 +121,7 @@ export default function ViewerPage() {
             unsubscribe();
             websocketService.disconnect();
         };
-    }, []);
-
-    // Debug effect to track isViewerBlanked state changes
-    useEffect(() => {
-        // console.log('Viewer isViewerBlanked state changed to:', isViewerBlanked);
-    }, [isViewerBlanked]);
+    }, [applySceneWithAoEMigration]);
 
     // Add window resize handler to keep viewer and admin views in sync
     useEffect(() => {
@@ -170,58 +144,6 @@ export default function ViewerPage() {
             window.removeEventListener('resize', handleResize);
         };
     }, []);
-
-    const currentPlayer = scene.initiativeOrder?.find(entry => entry.isCurrentTurn);
-
-    const currentTurnEntry = scene.initiativeOrder.find(
-        (entry) => entry.isCurrentTurn && !entry.isKilled
-    );
-    const movementPath = currentTurnEntry?.turnMovementPath ?? [];
-    const showMovementTrail =
-        scene.gridSettings.showMovementTrailToPlayers !== false &&
-        movementPath.length > 0;
-
-    const movementPreviewPoint = useMemo(() => {
-        if (typeof window === 'undefined' || !showMovementTrail) {
-            return null;
-        }
-        return getLiveMovementPreviewPoint(
-            movementPath,
-            currentTurnEntry?.mapPosition,
-            playAreaRef.current,
-            scene.gridSettings.gridCellsX ?? 25,
-            scene.gridSettings.gridCellsY ?? 13
-        );
-    }, [
-        movementPath,
-        currentTurnEntry?.mapPosition,
-        showMovementTrail,
-        scene.gridSettings.gridCellsX,
-        scene.gridSettings.gridCellsY,
-    ]);
-
-    const movementTrail = useMemo(() => {
-        if (typeof window === 'undefined' || !showMovementTrail || !currentTurnEntry) {
-            return { measurePoints: [], totalFeet: 0, tokenRadius: 28 };
-        }
-        return computeTurnMovementTrail({
-            path: movementPath,
-            previewPoint: movementPreviewPoint,
-            gridSettings: scene.gridSettings,
-            containerRef: playAreaRef.current,
-            entry: currentTurnEntry,
-        });
-    }, [
-        movementPath,
-        movementPreviewPoint,
-        scene.gridSettings,
-        currentTurnEntry,
-        showMovementTrail,
-    ]);
-
-    const handleLogout = () => {
-        logout();
-    };
 
     return (
         <ProtectedRoute>
@@ -246,180 +168,12 @@ export default function ViewerPage() {
                 >
                     {/* Skip heavy gameboard while screen share covers the display (Pi decode budget). */}
                     {!isShareActive && (
-                        <>
-                            {(!scene.maps || scene.maps.length === 0) && (
-                                <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
-                                    <div className="glass-panel flex max-w-sm flex-col items-center gap-3 rounded-xl p-6">
-                                        <div className="rounded-lg bg-muted/50 p-3">
-                                            <div className="h-8 w-8 rounded bg-muted" />
-                                        </div>
-                                        <div>
-                                            <h3 className="text-sm font-medium text-foreground">
-                                                Waiting for map...
-                                            </h3>
-                                            <p className="mt-1 text-sm text-muted-foreground">
-                                                The DM will share a map with you shortly
-                                            </p>
-                                        </div>
-                                    </div>
-                                </div>
-                            )}
-                            {/* Maps container - Allow individual z-indices from the admin's sorting order */}
-                            <div className="absolute inset-0">
-                                {scene.maps && (() => {
-                                    const byKey = mapsByKeyMap(scene.maps);
-                                    return scene.maps
-                                        .filter(map => !map.data.isHidden)
-                                        .map((map, index) => {
-                                            const parent = map.parentMapKey
-                                                ? byKey.get(map.parentMapKey)
-                                                : undefined;
-                                            const parentWorld = parent
-                                                ? resolveWorldTransform(
-                                                      parent,
-                                                      byKey,
-                                                      scene.gridSettings,
-                                                      displayScale
-                                                  )
-                                                : null;
-                                            return (
-                                                <Map
-                                                    key={mapKeyOf(map)}
-                                                    map={map}
-                                                    isActive={
-                                                        mapKeyOf(map) ===
-                                                            scene.activeMapId ||
-                                                        map.name === scene.activeMapId
-                                                    }
-                                                    onUpdate={() => {}}
-                                                    isViewerMode={true}
-                                                    zIndex={
-                                                        (scene.maps?.length || 0) -
-                                                        index
-                                                    }
-                                                    scale={displayScale}
-                                                    gridSettings={scene.gridSettings}
-                                                    parentWorld={parentWorld}
-                                                />
-                                            );
-                                        });
-                                })()}
-                            </div>
-
-                            <NightModeOverlay
-                                enabled={isDarkMode}
-                                brightness={brightness}
-                                zIndex={playAreaLayerZIndex(scene.maps?.length ?? 0, 'night')}
-                            />
-
-                            {/* AoE Markers - View Only - Ensure they're above maps but below tokens */}
-                            <div
-                                className="absolute inset-0"
-                                style={{ zIndex: playAreaLayerZIndex(scene.maps?.length ?? 0, 'aoe') }}
-                            >
-                                {scene.aoeMarkers && scene.aoeMarkers.map((marker) => (
-                                    <AoEMarker
-                                        key={marker.id}
-                                        marker={marker}
-                                        gridSize={scene.gridSettings.gridSize}
-                                        isActive={false} // Not interactive in viewer mode
-                                        isAdmin={false}  // Not admin in viewer mode
-                                        onUpdate={() => { }} // No-op in viewer mode
-                                        onDelete={() => { }} // No-op in viewer mode
-                                        scale={displayScale}
-                                        gridSettings={scene.gridSettings}
-                                        isHighlighted={marker.id === highlightedMarkerId}
-                                        containerRef={playAreaRef}
-                                    />
-                                ))}
-                            </div>
-
-                            {/* Fog of War - View Only - Renders as opaque black to hide content */}
-                            <div
-                                className="absolute inset-0"
-                                style={{ zIndex: playAreaLayerZIndex(scene.maps?.length ?? 0, 'fog') }}
-                            >
-                                {scene.fogOfWar && scene.fogOfWar.map((fog) => (
-                                    <FogOfWar
-                                        key={fog.id}
-                                        fogOfWar={fog}
-                                        gridSize={scene.gridSettings.gridSize}
-                                        isActive={false} // Not interactive in viewer mode
-                                        isAdmin={false}  // Not admin in viewer mode
-                                        isViewerMode={true} // This makes it render as opaque black
-                                        onUpdate={() => { }} // No-op in viewer mode
-                                        onDelete={() => { }} // No-op in viewer mode
-                                        scale={displayScale}
-                                        gridSettings={scene.gridSettings}
-                                    />
-                                ))}
-                            </div>
-
-                            {/* Combatant tokens */}
-                            <div
-                                className="absolute inset-0 pointer-events-none [&>*]:pointer-events-none"
-                                style={{ zIndex: playAreaLayerZIndex(scene.maps?.length ?? 0, 'tokens') }}
-                            >
-                                {scene.initiativeOrder
-                                    .filter((e) => e.mapPosition && !e.isKilled)
-                                    .sort((a, b) => Number(a.isCurrentTurn) - Number(b.isCurrentTurn))
-                                    .map((entry) => (
-                                        <CombatantToken
-                                            key={entry.id}
-                                            entry={entry}
-                                            isAdmin={false}
-                                            onUpdate={() => {}}
-                                            containerRef={playAreaRef}
-                                            gridSettings={scene.gridSettings}
-                                            defaultTokenFootprint={scene.gridSettings.defaultTokenFootprint}
-                                        />
-                                    ))}
-                            </div>
-
-                            {showMovementTrail && currentTurnEntry && (
-                                <div
-                                    className="absolute inset-0 pointer-events-none"
-                                    style={{
-                                        zIndex: playAreaLayerZIndex(
-                                            scene.maps?.length ?? 0,
-                                            'movementTrail'
-                                        ),
-                                    }}
-                                >
-                                    <TokenMovementTrail
-                                        points={movementTrail.measurePoints}
-                                        previewPoint={movementPreviewPoint}
-                                        totalFeet={movementTrail.totalFeet}
-                                        containerRef={playAreaRef}
-                                        tokenRadius={movementTrail.tokenRadius}
-                                    />
-                                </div>
-                            )}
-
-                            {/* Grid Overlay - above maps/markers, below initiative UI */}
-                            {scene.gridSettings?.showGrid && (
-                                <div
-                                    className="absolute inset-0 pointer-events-none"
-                                    style={{
-                                        backgroundImage: `
-                                            linear-gradient(to right, ${scene.gridSettings.gridColor || 'rgba(255, 255, 255, 0.1)'} 1px, transparent 1px),
-                                            linear-gradient(to bottom, ${scene.gridSettings.gridColor || 'rgba(255, 255, 255, 0.1)'} 1px, transparent 1px)
-                                        `,
-                                        backgroundSize: scene.gridSettings.useFixedGrid
-                                            ? `calc(100% / ${scene.gridSettings.gridCellsX || 25}) calc(100% / ${scene.gridSettings.gridCellsY || 13})`
-                                            : `${scene.gridSettings?.gridSize}px ${scene.gridSettings?.gridSize}px`,
-                                        opacity: scene.gridSettings.gridOpacity || 0.5,
-                                        zIndex: playAreaLayerZIndex(scene.maps?.length ?? 0, 'grid'),
-                                    }}
-                                />
-                            )}
-
-                            {/* Current / next player — after grid so z-[1000] stacks on top */}
-                            <InitiativeIndicator
-                                initiativeOrder={scene.initiativeOrder}
-                                showCurrentPlayer={scene.showCurrentPlayer}
-                            />
-                        </>
+                        <ViewerPlayArea
+                            scene={scene}
+                            playAreaRef={playAreaRef}
+                            displayScale={displayScale}
+                            highlightedMarkerId={highlightedMarkerId}
+                        />
                     )}
                 </div>
 
@@ -472,4 +226,4 @@ export default function ViewerPage() {
             </>
         </ProtectedRoute>
     );
-} 
+}

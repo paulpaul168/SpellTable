@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     ChevronLeft,
     Maximize2,
@@ -10,6 +10,7 @@ import {
 import type { InitiativeEntry, Scene, TableDisplay } from '@/types/map';
 import { InitiativeViewerPanel } from '@/components/InitiativeViewerPanel';
 import { AuthedImage } from '@/components/AuthedImage';
+import { ViewerPlayArea } from '@/components/ViewerPlayArea';
 import { Button } from '@/components/ui/button';
 import { websocketService } from '@/services/websocket';
 import { monsterImageUrl } from '@/services/monster_service';
@@ -86,9 +87,13 @@ interface TableHubProps {
 export function TableHub({ scene, connectionStatus }: TableHubProps) {
     const [focusedId, setFocusedId] = useState<string | null>(null);
     const [isFullscreen, setIsFullscreen] = useState(false);
+    const playAreaRef = useRef<HTMLDivElement>(null);
     const tableDisplay: TableDisplay = scene.tableDisplay ?? {};
     const handout = tableDisplay.handout ?? null;
     const autoShow = Boolean(tableDisplay.autoShowMonsterArt);
+    /** Eye toggle on initiative panel; when false, hub shows handout or live map. */
+    const showCurrentPlayer = scene.showCurrentPlayer ?? true;
+    const showMapStage = !showCurrentPlayer && !handout?.path;
 
     const entries = scene.initiativeOrder ?? [];
     const currentEntry = useMemo(
@@ -99,6 +104,10 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
         () => entries.find((e) => e.id === focusedId) ?? null,
         [entries, focusedId]
     );
+
+    const gridCellsX = scene.gridSettings?.gridCellsX || 32;
+    const gridCellsY = scene.gridSettings?.gridCellsY || 18;
+    const playAreaAspect = `${gridCellsX} / ${gridCellsY}`;
 
     useEffect(() => {
         const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
@@ -112,6 +121,13 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
             setFocusedId(null);
         }
     }, [entries, focusedId]);
+
+    // Drop combatant focus when hub is blanked
+    useEffect(() => {
+        if (!showCurrentPlayer) {
+            setFocusedId(null);
+        }
+    }, [showCurrentPlayer]);
 
     const toggleFullscreen = useCallback(async () => {
         try {
@@ -150,6 +166,16 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
                     : sceneImageUrl(handout.path),
                 entry: null as InitiativeEntry | null,
                 publicUrl: isPublicHandout,
+            };
+        }
+        // Eye off: map stage handles the rest
+        if (!showCurrentPlayer) {
+            return {
+                kind: 'idle' as const,
+                title: '',
+                url: null as string | null,
+                entry: null as InitiativeEntry | null,
+                publicUrl: false,
             };
         }
         if (focusedEntry?.imagePath) {
@@ -195,157 +221,210 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
             entry: null as InitiativeEntry | null,
             publicUrl: false,
         };
-    }, [handout, focusedEntry, autoShow, currentEntry]);
+    }, [handout, showCurrentPlayer, focusedEntry, autoShow, currentEntry]);
+
+    const chromeControls = (
+        <div className="flex shrink-0 items-center gap-2">
+            {handout && (
+                <p className="text-sm text-amber-200/90">DM handout active</p>
+            )}
+            {!isFullscreen && (
+                <div className="table-panel rounded-full px-2.5 py-1">
+                    <div className="flex items-center gap-1.5">
+                        {connectionStatus === 'connected' ? (
+                            <>
+                                <div className="h-2 w-2 rounded-full bg-primary" />
+                                <span className="text-xs font-medium text-primary">
+                                    Connected
+                                </span>
+                            </>
+                        ) : (
+                            <>
+                                <div className="h-2 w-2 rounded-full bg-muted-foreground/50" />
+                                <span className="text-xs font-medium capitalize text-muted-foreground">
+                                    {connectionStatus}
+                                </span>
+                            </>
+                        )}
+                    </div>
+                </div>
+            )}
+            <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="h-8 touch-manipulation gap-1.5 px-2.5 text-sm"
+                onClick={() => void toggleFullscreen()}
+            >
+                {isFullscreen ? (
+                    <Minimize2 className="h-4 w-4" />
+                ) : (
+                    <Maximize2 className="h-4 w-4" />
+                )}
+                {isFullscreen ? 'Exit' : 'Fullscreen'}
+            </Button>
+        </div>
+    );
+
+    if (showMapStage) {
+        return (
+            <div className="dark relative flex h-dvh w-dvw flex-col overflow-hidden bg-gameboard text-foreground">
+                <div className="absolute right-4 top-4 z-[1100]">{chromeControls}</div>
+                <div className="flex min-h-0 flex-1 items-center justify-center p-4 lg:p-6">
+                    <div
+                        ref={playAreaRef}
+                        className="relative overflow-hidden rounded-xl bg-black/40 shadow-lg"
+                        style={{
+                            aspectRatio: playAreaAspect,
+                            width: `min(100%, calc((100dvh - 3rem) * ${gridCellsX} / ${gridCellsY}))`,
+                            maxHeight: 'calc(100dvh - 3rem)',
+                        }}
+                    >
+                        <ViewerPlayArea
+                            scene={scene}
+                            playAreaRef={playAreaRef}
+                            displayScale={1}
+                        />
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    const stageHeader = (
+        <div className="mb-3 flex items-start justify-between gap-3">
+            <div className="min-w-0">
+                {(media.kind !== 'idle' || Boolean(media.title)) && (
+                    <>
+                        <p className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
+                            {media.kind === 'handout'
+                                ? 'Handout'
+                                : media.kind === 'focus'
+                                  ? 'Focused'
+                                  : media.kind === 'auto'
+                                    ? 'Current turn'
+                                    : media.kind === 'turn'
+                                      ? 'Current turn'
+                                      : 'Stage'}
+                        </p>
+                        {media.title ? (
+                            <h2 className="truncate text-3xl font-bold tracking-tight lg:text-4xl">
+                                {media.title}
+                            </h2>
+                        ) : null}
+                    </>
+                )}
+            </div>
+            {chromeControls}
+        </div>
+    );
+
+    const stageBody = (
+        <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg bg-black/30">
+            {media.url ? (
+                media.publicUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                        src={media.url}
+                        alt={media.title}
+                        decoding="async"
+                        draggable={false}
+                        className="max-h-full max-w-full object-contain"
+                    />
+                ) : (
+                    <AuthedImage
+                        src={media.url}
+                        alt={media.title}
+                        decoding="async"
+                        draggable={false}
+                        className="max-h-full max-w-full object-contain"
+                    />
+                )
+            ) : showCurrentPlayer ? (
+                <div className="px-8 text-center">
+                    <p className="text-2xl font-semibold text-foreground/90">
+                        {media.entry?.name ?? 'No combat yet'}
+                    </p>
+                    <p className="mt-2 text-muted-foreground">
+                        {media.kind === 'idle'
+                            ? 'Waiting for the DM to start initiative'
+                            : media.entry && !media.entry.isPlayer
+                              ? 'No art for this combatant'
+                              : 'Tap a combatant for details'}
+                    </p>
+                </div>
+            ) : null}
+        </div>
+    );
 
     return (
         <div className="dark relative flex h-dvh w-dvw flex-col overflow-hidden bg-gameboard text-foreground">
-            <div className="flex min-h-0 flex-1 gap-4 p-4 pb-28 lg:gap-6 lg:p-6 lg:pb-32">
-                <section className="flex w-[40%] min-w-0 flex-col">
-                    <h1 className="mb-3 text-2xl font-semibold tracking-tight lg:text-3xl">
-                        Initiative
-                    </h1>
-                    <div className="min-h-0 flex-1 overflow-hidden">
-                        <InitiativeViewerPanel
-                            entries={entries}
-                            large
-                            selectedId={focusedId}
-                            onSelectEntry={(entry) =>
-                                setFocusedId((id) =>
-                                    id === entry.id ? null : entry.id
-                                )
-                            }
-                            listClassName="max-h-[calc(100dvh-16rem)]"
-                        />
-                    </div>
-                </section>
+            <div
+                className={cn(
+                    'flex min-h-0 flex-1 gap-4 p-4 lg:gap-6 lg:p-6',
+                    showCurrentPlayer ? 'pb-28 lg:pb-32' : 'pb-4 lg:pb-6'
+                )}
+            >
+                {showCurrentPlayer && (
+                    <section className="flex w-[40%] min-w-0 flex-col">
+                        <h1 className="mb-3 text-2xl font-semibold tracking-tight lg:text-3xl">
+                            Initiative
+                        </h1>
+                        <div className="min-h-0 flex-1 overflow-hidden">
+                            <InitiativeViewerPanel
+                                entries={entries}
+                                large
+                                selectedId={focusedId}
+                                onSelectEntry={(entry) =>
+                                    setFocusedId((id) =>
+                                        id === entry.id ? null : entry.id
+                                    )
+                                }
+                                listClassName="max-h-[calc(100dvh-16rem)]"
+                            />
+                        </div>
+                    </section>
+                )}
 
-                <section className="flex w-[60%] min-w-0 flex-col">
+                <section
+                    className={cn(
+                        'flex min-w-0 flex-col',
+                        showCurrentPlayer ? 'w-[60%]' : 'w-full'
+                    )}
+                >
                     <div className="table-panel flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl p-4 lg:p-6 contain-paint">
-                        <div className="mb-3 flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                                <p className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
-                                    {media.kind === 'handout'
-                                        ? 'Handout'
-                                        : media.kind === 'focus'
-                                          ? 'Focused'
-                                          : media.kind === 'auto'
-                                            ? 'Current turn'
-                                            : media.kind === 'turn'
-                                              ? 'Current turn'
-                                              : 'Stage'}
-                                </p>
-                                <h2 className="truncate text-3xl font-bold tracking-tight lg:text-4xl">
-                                    {media.title}
-                                </h2>
-                            </div>
-                            <div className="flex shrink-0 items-center gap-2">
-                                {handout && (
-                                    <p className="text-sm text-amber-200/90">
-                                        DM handout active
-                                    </p>
-                                )}
-                                {!isFullscreen && (
-                                    <div className="table-panel rounded-full px-2.5 py-1">
-                                        <div className="flex items-center gap-1.5">
-                                            {connectionStatus === 'connected' ? (
-                                                <>
-                                                    <div className="h-2 w-2 rounded-full bg-primary" />
-                                                    <span className="text-xs font-medium text-primary">
-                                                        Connected
-                                                    </span>
-                                                </>
-                                            ) : (
-                                                <>
-                                                    <div className="h-2 w-2 rounded-full bg-muted-foreground/50" />
-                                                    <span className="text-xs font-medium capitalize text-muted-foreground">
-                                                        {connectionStatus}
-                                                    </span>
-                                                </>
-                                            )}
-                                        </div>
-                                    </div>
-                                )}
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="secondary"
-                                    className="h-8 touch-manipulation gap-1.5 px-2.5 text-sm"
-                                    onClick={() => void toggleFullscreen()}
-                                >
-                                    {isFullscreen ? (
-                                        <Minimize2 className="h-4 w-4" />
-                                    ) : (
-                                        <Maximize2 className="h-4 w-4" />
-                                    )}
-                                    {isFullscreen ? 'Exit' : 'Fullscreen'}
-                                </Button>
-                            </div>
-                        </div>
-
-                        <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg bg-black/30">
-                            {media.url ? (
-                                media.publicUrl ? (
-                                    // eslint-disable-next-line @next/next/no-img-element
-                                    <img
-                                        src={media.url}
-                                        alt={media.title}
-                                        decoding="async"
-                                        draggable={false}
-                                        className="max-h-full max-w-full object-contain"
-                                    />
-                                ) : (
-                                    <AuthedImage
-                                        src={media.url}
-                                        alt={media.title}
-                                        decoding="async"
-                                        draggable={false}
-                                        className="max-h-full max-w-full object-contain"
-                                    />
-                                )
-                            ) : (
-                                <div className="px-8 text-center">
-                                    <p className="text-2xl font-semibold text-foreground/90">
-                                        {media.entry?.name ?? 'No combat yet'}
-                                    </p>
-                                    <p className="mt-2 text-muted-foreground">
-                                        {media.kind === 'idle'
-                                            ? 'Waiting for the DM to start initiative'
-                                            : media.entry && !media.entry.isPlayer
-                                              ? 'No art for this combatant'
-                                              : 'Tap a combatant for details'}
-                                    </p>
-                                </div>
-                            )}
-                        </div>
-
-                        {media.entry?.isPlayer && (
+                        {stageHeader}
+                        {stageBody}
+                        {showCurrentPlayer && media.entry?.isPlayer && (
                             <SpellSlotPips entry={media.entry} />
                         )}
                     </div>
                 </section>
             </div>
 
-            <div className="absolute inset-x-0 bottom-0 z-[1000] flex items-center justify-center gap-3 border-t border-border/40 bg-gameboard px-4 py-3 lg:gap-4 lg:py-4">
-                <Button
-                    type="button"
-                    size="lg"
-                    variant="secondary"
-                    className="h-14 min-w-[7rem] touch-manipulation gap-2 px-5 text-lg"
-                    onClick={() => websocketService.sendTableAction('prev_turn')}
-                >
-                    <ChevronLeft className="h-6 w-6" />
-                    Prev
-                </Button>
-                <Button
-                    type="button"
-                    size="lg"
-                    className="h-16 min-w-[14rem] touch-manipulation gap-3 px-8 text-xl font-semibold"
-                    onClick={() => websocketService.sendTableAction('next_turn')}
-                >
-                    End Turn
-                    <SkipForward className="h-6 w-6" />
-                </Button>
-            </div>
+            {showCurrentPlayer && (
+                <div className="absolute inset-x-0 bottom-0 z-[1000] flex items-center justify-center gap-3 border-t border-border/40 bg-gameboard px-4 py-3 lg:gap-4 lg:py-4">
+                    <Button
+                        type="button"
+                        size="lg"
+                        variant="secondary"
+                        className="h-14 min-w-[7rem] touch-manipulation gap-2 px-5 text-lg"
+                        onClick={() => websocketService.sendTableAction('prev_turn')}
+                    >
+                        <ChevronLeft className="h-6 w-6" />
+                        Prev
+                    </Button>
+                    <Button
+                        type="button"
+                        size="lg"
+                        className="h-16 min-w-[14rem] touch-manipulation gap-3 px-8 text-xl font-semibold"
+                        onClick={() => websocketService.sendTableAction('next_turn')}
+                    >
+                        End Turn
+                        <SkipForward className="h-6 w-6" />
+                    </Button>
+                </div>
+            )}
         </div>
     );
 }

@@ -49,11 +49,21 @@ A modern, local web-based virtual tabletop for in-person D&D sessions with a phy
 
 - **Grid-aligned maps** on a large display with precise pan, zoom, and positioning
 - **Dual views**: admin (full controls + preview) and **player** full-screen viewer
-- **Map management**: upload, folders, scale, position, layers, and z-order
+- **Map library**: upload, folders, scale, position, z-order; visual **catalog** with search and overview thumbnails; stable **folder/name** identity; nested-folder previews when a folder has no direct maps
+- **High-resolution maps**: automatic WebP **tile pyramids** for smooth 4K pan/zoom (cache under `storage/map_tiles/`; optional `scripts/generate_map_tiles.py`)
+- **Pointer-centered zoom** (wheel at cursor); optional **max zoom** and **fine** wheel step in grid/display settings
+- **Scene library**: save and reload full table state (maps, fog, initiative, AoE, and related chrome)
 - **Maps lock** to prevent accidental moves while running combat
 - **Hide / reveal** maps and overlays for dramatic pacing
 - **Fog of war** polygons on the map (author on admin, reveal on the player view)
 - **Real-time sync** over Socket.IO so admin changes appear immediately on the viewer
+
+### Maps and AI (optional)
+
+- **ComfyUI battle maps** (LAN GPU / ComfyUI required): generate from the Map Library, or polygon / full-map **inpaint** on the play area
+- **Admin-only drafts** until you Accept (players keep the previous map); Discard drops the draft
+- Accepted edits become **parented AI overlay layers** on the base map
+- Setup and workflows: [docs/comfyui-maps.md](docs/comfyui-maps.md); field maps and env notes in [backend/comfy/README.md](backend/comfy/README.md)
 
 ### Combat and initiative
 
@@ -61,9 +71,10 @@ A modern, local web-based virtual tabletop for in-person D&D sessions with a phy
 - **Combatant tokens** on the map—place, drag, and resize footprints (Medium / Large / Huge) with optional grid snap
 - **Enemy HP** tracking on the admin side; **health pips** (no numbers) on the player `/initiative` display
 - **Bulk enemy add** with rolled HP and initiative from dice expressions (e.g. `3d8+10`, `+3`)
+- **Encounter generator**: party level/size XP budget → suggested monsters → add to initiative
 - **Encounter history** log for combat events (adds, kills, turn changes, etc.)
 - **Dedicated `/initiative` page** for a table-side display: active turn hero, next up, auto-scrolling list
-- **Player `/table` hub** for a large touch / signage display: initiative, End Turn, fullscreen (Firefox/Android), DM-pushed handouts, optional auto monster art on turn — does not cover the map `/viewer`
+- **Player `/table` hub** for a large touch / signage display: initiative, End Turn, fullscreen (Firefox/Android), DM-pushed handouts, optional auto combatant art on turn — does not cover the map `/viewer`
 - **Current-turn indicator** overlay on the main viewer when enabled
 
 ### Area of effect and tools
@@ -82,8 +93,8 @@ A modern, local web-based virtual tabletop for in-person D&D sessions with a phy
 - **Sign-in** with JWT-based API auth; **admin** vs **viewer** roles
 - **Campaigns** with membership; per-campaign **diary**, **markdown notes**, and **image gallery**
 - **Tavern** tab: optional in-world business tracking (valuation, tendays, upgrades, ledger)—see campaign diary
-- **Monster** library from **local JSON**, optional **Aurora**, and optional **FC5** (filter tabs in initiative and monster management); spellcasting / spell slots; add-from-library into initiative; optional **monster art** for the table hub (upload, right-click **Fetch monster art** from D&D Beyond in initiative, or BYO `scripts/fetch_ddb_monster_art.py`)
-- **Player portraits** under `storage/maps/<folder>/portraits/` — right-click a player in initiative → **Set portrait** / **Auto-match portrait** (filename vs player name); auto-applied when adding a player if a match exists (excluded from the map library)
+- **Monster** library from **local JSON**, optional **Aurora**, and optional **FC5** (filter tabs in initiative and monster management); spellcasting / spell slots; add-from-library into initiative
+- **Combatant art**: per-entry image for the table hub and initiative — **monster art** (upload, right-click **Fetch monster art** from D&D Beyond, or BYO `scripts/fetch_ddb_monster_art.py`) and **player portraits** under `storage/maps/<folder>/portraits/` (right-click → **Set portrait** / **Auto-match portrait**; auto-applied when adding a player if a match exists; excluded from the map library)
 - **Enemy combat stat block** for the current/selected enemy, with click-to-**roll attacks** (to-hit and damage parsed from action text)
 - **Backup** endpoints for exporting / restoring campaign-related data (admin)
 
@@ -109,7 +120,13 @@ Public clones work without either. This project is not affiliated with Wizards o
 ### VTT core (stable)
 
 - [x] Maps: upload, scale, position, layers, grid overlay, maps lock
+- [x] Visual map catalog with folder/name identity, search, and nested-folder previews
+- [x] WebP map tile pyramids + library overview thumbnails
+- [x] Pointer-centered zoom with max/fine display settings
+- [x] Scene save/load
+- [x] Optional ComfyUI map generate / inpaint + AI overlay layers
 - [x] Initiative tracker with live updates, HP, encounter history, and bulk enemy add
+- [x] Encounter generator (XP budget → monsters → initiative)
 - [x] Combatant tokens with grid snap and footprint sizes
 - [x] Dedicated `/initiative` viewer page with health pips
 - [x] Player `/table` hub (initiative, handouts, fullscreen, End Turn)
@@ -214,10 +231,11 @@ pnpm run dev
 
 ### Data and environment
 
-- **Storage root**: all user data lives under `storage/` (`maps`, `scenes`, `sounds`, `campaign_images`, `monsters`, `data`, `logs`). Override with `STORAGE_ROOT` if needed.
+- **Storage root**: all user data lives under `storage/` (`maps`, `map_tiles`, `map_drafts`, `scenes`, `sounds`, `campaign_images`, `monsters`, `data`, `logs`). Override with `STORAGE_ROOT` if needed. See [`documentation/VOLUMES_README.md`](documentation/VOLUMES_README.md) and `./setup-volumes.sh`.
 - **Database**: By default SQLite is `storage/data/spelltable.db`. Override with `DATABASE_URL` for another SQLAlchemy-supported database.
-- **Docker**: `docker-compose.yml` mounts `./storage:/app/storage` (and sets `STORAGE_ROOT=/app/storage`).
+- **Docker**: `docker-compose.yml` mounts `./storage:/app/storage` (and sets `STORAGE_ROOT=/app/storage`). Extra notes: [`documentation/DOCKER_README.md`](documentation/DOCKER_README.md), [`documentation/PRODUCTION_DEPLOYMENT.md`](documentation/PRODUCTION_DEPLOYMENT.md).
 - **Migration**: upgrading installs should run `./scripts/migrate-to-storage.sh` once before starting the new layout.
+- **Optional ComfyUI**: set `COMFYUI_BASE_URL` to your LAN ComfyUI instance (optional `COMFYUI_TIMEOUT_SEC`). Without it, Map Library generate/inpaint stays unavailable; core VTT works as usual. Details: [docs/comfyui-maps.md](docs/comfyui-maps.md).
 - **Optional Aurora catalog**: copy `docker-compose.aurora.example.yml` → `docker-compose.aurora.yml` (gitignored), point the volume at your Aurora XML, then `docker compose -f docker-compose.yml -f docker-compose.aurora.yml up -d --build`.
 
 ## Development
@@ -237,23 +255,30 @@ spelltable/
 ├── README.md
 ├── LICENSE.md
 ├── run.sh
+├── setup-volumes.sh
 ├── docker-compose.yml
-├── scripts/migrate-to-storage.sh
-├── storage/                 # user data (gitignored); maps, scenes, DB, …
+├── docs/
+│   └── comfyui-maps.md      # Optional ComfyUI generate / inpaint
+├── documentation/           # Volumes, Docker, production, Apache proxy
+├── scripts/
+│   ├── migrate-to-storage.sh
+│   └── generate_map_tiles.py
+├── storage/                 # user data (gitignored); maps, map_tiles, map_drafts, scenes, DB, …
 ├── screenshots/
 ├── backend/
 │   ├── main.py              # App factory and route registration
 │   ├── init_db.py           # Tables + default users + sample campaigns
+│   ├── comfy/               # ComfyUI workflow JSON + field maps
 │   ├── app/
 │   │   ├── core/            # config, database, auth, logging
 │   │   ├── models/          # SQLAlchemy / Pydantic models
 │   │   ├── routes/          # auth, campaigns, scenes, maps, audio, websocket, …
-│   │   └── services/        # monsters, Aurora/FC5 catalogs, hit dice
+│   │   └── services/        # monsters, Aurora/FC5, ComfyUI, map tiles, hit dice
 │   ├── pyproject.toml
 │   └── Dockerfile
 ├── frontend/
 │   ├── src/
-│   │   ├── app/             # Next.js routes (login, viewer, initiative, …)
+│   │   ├── app/             # Next.js routes (login, viewer, initiative, table, …)
 │   │   ├── components/      # UI and game components
 │   │   ├── services/        # API + Socket.IO clients
 │   │   ├── contexts/
