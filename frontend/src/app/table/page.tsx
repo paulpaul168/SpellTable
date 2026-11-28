@@ -19,8 +19,9 @@ const initialScene: SceneType = {
         gridCellsY: 32,
     },
     initiativeOrder: [],
-    showCurrentPlayer: false,
+    showCurrentPlayer: true,
     aoeMarkers: [],
+    fogOfWar: [],
     tableDisplay: {
         autoShowMonsterArt: false,
         handout: null,
@@ -36,11 +37,27 @@ function TablePageInner() {
 
         const unsubscribe = websocketService.addListener((data) => {
             if (data.type === 'scene_update' && data.scene) {
-                setScene({
+                const updatedScene = {
                     ...data.scene,
                     initiativeOrder: data.scene.initiativeOrder || [],
+                    aoeMarkers: data.scene.aoeMarkers || [],
+                    fogOfWar: data.scene.fogOfWar || [],
                     tableDisplay: data.scene.tableDisplay,
-                });
+                };
+                if (updatedScene.maps?.length) {
+                    updatedScene.maps = updatedScene.maps.map((map) => ({
+                        ...map,
+                        data: {
+                            ...map.data,
+                            useGridCoordinates: map.parentMapKey
+                                ? false
+                                : map.data.useGridCoordinates !== undefined
+                                  ? map.data.useGridCoordinates
+                                  : true,
+                        },
+                    }));
+                }
+                setScene(updatedScene);
             } else if (data.type === 'connection_status') {
                 setConnectionStatus(data.status || 'unknown');
             }
