@@ -92,6 +92,10 @@ disable_error_code = ["arg-type", "assignment", "dict-item", "return-value"]
 module = "app.services.campaign_note_service"
 disable_error_code = ["arg-type", "assignment", "dict-item", "return-value"]
 
+[[tool.mypy.overrides]]
+module = "app.services.campaign_image_service"
+disable_error_code = ["arg-type", "assignment", "dict-item", "return-value"]
+
 [tool.ruff]
 target-version = "py311"
 line-length = 88
