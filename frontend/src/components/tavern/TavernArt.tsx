@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -24,6 +25,19 @@ interface TavernArtProps {
     campaignId: number;
 }
 
+function formatElapsed(totalSeconds: number): string {
+    const m = Math.floor(totalSeconds / 60);
+    const s = totalSeconds % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function generationPhase(progress: number): string {
+    if (progress >= 100) return 'Done — saved to maps library';
+    if (progress >= 70) return 'Finishing render…';
+    if (progress >= 25) return 'Rendering tavern art…';
+    return 'Sending prompt to ComfyUI…';
+}
+
 export function TavernArt({ campaignId }: TavernArtProps) {
     const { toast } = useToast();
     const [exists, setExists] = useState(false);
@@ -32,7 +46,17 @@ export function TavernArt({ campaignId }: TavernArtProps) {
     const [dialogOpen, setDialogOpen] = useState(false);
     const [prompt, setPrompt] = useState(DEFAULT_TAVERN_PROMPT);
     const [busy, setBusy] = useState(false);
+    const [genProgress, setGenProgress] = useState(0);
+    const [elapsedSec, setElapsedSec] = useState(0);
+    const progressTimer = useRef<ReturnType<typeof setInterval> | null>(null);
     const artUrl = tavernArtUrl(campaignId, revision);
+
+    const clearTimers = () => {
+        if (progressTimer.current !== null) {
+            clearInterval(progressTimer.current);
+            progressTimer.current = null;
+        }
+    };
 
     useEffect(() => {
         let cancelled = false;
@@ -55,18 +79,39 @@ export function TavernArt({ campaignId }: TavernArtProps) {
         };
     }, [artUrl]);
 
+    useEffect(() => {
+        return () => {
+            if (progressTimer.current !== null) {
+                clearInterval(progressTimer.current);
+                progressTimer.current = null;
+            }
+        };
+    }, []);
+
     const handleGenerate = async () => {
+        const started = Date.now();
+        setBusy(true);
+        setGenProgress(0);
+        setElapsedSec(0);
+        clearTimers();
+        progressTimer.current = setInterval(() => {
+            setGenProgress((p) => (p < 90 ? p + 3 : p));
+            setElapsedSec(Math.floor((Date.now() - started) / 1000));
+        }, 500);
         try {
-            setBusy(true);
             await tavernService.generateArt(campaignId, prompt.trim() || null);
+            clearTimers();
+            setGenProgress(100);
             setExists(true);
             setRevision((r) => r + 1);
-            setDialogOpen(false);
             toast({
                 title: 'Tavern art generated',
                 description: 'Saved in the maps library under Taverns.',
             });
+            setTimeout(() => setDialogOpen(false), 700);
         } catch (e) {
+            clearTimers();
+            setGenProgress(0);
             toast({
                 title: 'Generation failed',
                 description: e instanceof Error ? e.message : 'ComfyUI error',
@@ -164,9 +209,23 @@ export function TavernArt({ campaignId }: TavernArtProps) {
                             <textarea
                                 value={prompt}
                                 onChange={(e) => setPrompt(e.target.value)}
-                                className="w-full h-28 p-2 border border-zinc-200 dark:border-zinc-700 rounded-md bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 font-mono text-xs"
+                                disabled={busy}
+                                className="w-full h-28 p-2 border border-zinc-200 dark:border-zinc-700 rounded-md bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 font-mono text-xs disabled:opacity-60"
                             />
                         </div>
+                        {busy && (
+                            <div className="space-y-2 rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/60 p-3">
+                                <div className="flex items-center justify-between gap-2 text-xs">
+                                    <span className="text-zinc-700 dark:text-zinc-300">
+                                        {generationPhase(genProgress)}
+                                    </span>
+                                    <span className="tabular-nums text-zinc-500 dark:text-zinc-400 shrink-0">
+                                        {formatElapsed(elapsedSec)} elapsed
+                                    </span>
+                                </div>
+                                <Progress value={genProgress} className="h-2 [&>div]:bg-amber-500" />
+                            </div>
+                        )}
                         <div className="flex justify-end gap-2 pt-2">
                             <Button variant="outline" onClick={() => setDialogOpen(false)} disabled={busy}>
                                 Cancel
@@ -175,7 +234,7 @@ export function TavernArt({ campaignId }: TavernArtProps) {
                                 onClick={() => void handleGenerate()}
                                 disabled={busy || !prompt.trim()}
                             >
-                                {busy ? 'Generating…' : 'Generate'}
+                                {busy ? `Generating… ${formatElapsed(elapsedSec)}` : 'Generate'}
                             </Button>
                         </div>
                     </div>
