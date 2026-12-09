@@ -4,9 +4,10 @@ Database configuration and session management.
 
 import os
 from collections.abc import Generator
+from typing import Any
 
 from loguru import logger
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 
@@ -27,6 +28,23 @@ engine = create_engine(
     connect_args={"check_same_thread": False},  # Needed for SQLite
 )
 
+_IS_SQLITE = SQLALCHEMY_DATABASE_URL.startswith("sqlite")
+
+
+@event.listens_for(engine, "connect")
+def _set_sqlite_pragmas(dbapi_connection: Any, _connection_record: Any) -> None:
+    """Enable WAL mode and a lock-wait timeout for file-based SQLite."""
+    if not _IS_SQLITE:
+        return
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA synchronous=NORMAL")
+        cursor.execute("PRAGMA busy_timeout=5000")
+    finally:
+        cursor.close()
+
+
 # Create SessionLocal class (SQLAlchemy naming; not UPPER_CASE)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)  # pylint: disable=invalid-name
 
@@ -43,6 +61,38 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
+# Indexes on foreign-key and filtered columns. create_all never alters
+# existing tables, so these are also applied idempotently on startup.
+_FOREIGN_KEY_INDEX_STATEMENTS = (
+    "CREATE INDEX IF NOT EXISTS ix_campaigns_created_by ON campaigns (created_by)",
+    "CREATE INDEX IF NOT EXISTS ix_campaign_images_campaign_id "
+    "ON campaign_images (campaign_id)",
+    "CREATE INDEX IF NOT EXISTS ix_campaign_images_uploaded_by "
+    "ON campaign_images (uploaded_by)",
+    "CREATE INDEX IF NOT EXISTS ix_campaign_notes_campaign_id "
+    "ON campaign_notes (campaign_id)",
+    "CREATE INDEX IF NOT EXISTS ix_campaign_notes_author_id "
+    "ON campaign_notes (author_id)",
+    "CREATE INDEX IF NOT EXISTS ix_tavern_option_definitions_campaign_id "
+    "ON tavern_option_definitions (campaign_id)",
+    "CREATE INDEX IF NOT EXISTS ix_tavern_option_instances_campaign_id "
+    "ON tavern_option_instances (campaign_id)",
+    "CREATE INDEX IF NOT EXISTS ix_tavern_option_instances_definition_id "
+    "ON tavern_option_instances (definition_id)",
+    "CREATE INDEX IF NOT EXISTS ix_tavern_ledger_entries_campaign_id "
+    "ON tavern_ledger_entries (campaign_id)",
+    "CREATE INDEX IF NOT EXISTS ix_tavern_ledger_entries_settled_day "
+    "ON tavern_ledger_entries (settled_day)",
+)
+
+
+def _create_foreign_key_indexes() -> None:
+    """Create the indexes above on databases that predate them."""
+    with engine.begin() as conn:
+        for statement in _FOREIGN_KEY_INDEX_STATEMENTS:
+            conn.exec_driver_sql(statement)
+
+
 def init_db() -> None:
     """Initialize database tables."""
     logger.info("Creating database tables")
@@ -50,4 +100,5 @@ def init_db() -> None:
     # Import models here to ensure they are registered with the Base
 
     Base.metadata.create_all(bind=engine)
+    _create_foreign_key_indexes()
     logger.info("Database tables created successfully")

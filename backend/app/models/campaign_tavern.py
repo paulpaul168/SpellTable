@@ -55,7 +55,9 @@ class TavernOptionDefinition(Base):
     __tablename__ = "tavern_option_definitions"
 
     id = Column(Integer, primary_key=True, index=True)
-    campaign_id = Column(Integer, ForeignKey("campaigns.id"), nullable=False)
+    campaign_id = Column(
+        Integer, ForeignKey("campaigns.id"), nullable=False, index=True
+    )
     name = Column(String(200), nullable=False)
     description = Column(Text, nullable=True)
     purchase_cost_gp = Column(Integer, default=0, nullable=False)
@@ -80,9 +82,14 @@ class TavernOptionInstance(Base):
     __tablename__ = "tavern_option_instances"
 
     id = Column(Integer, primary_key=True, index=True)
-    campaign_id = Column(Integer, ForeignKey("campaigns.id"), nullable=False)
+    campaign_id = Column(
+        Integer, ForeignKey("campaigns.id"), nullable=False, index=True
+    )
     definition_id = Column(
-        Integer, ForeignKey("tavern_option_definitions.id"), nullable=False
+        Integer,
+        ForeignKey("tavern_option_definitions.id"),
+        nullable=False,
+        index=True,
     )
     status = Column(
         String(32), default=TavernInstanceStatus.PENDING_SETUP, nullable=False
@@ -102,8 +109,10 @@ class TavernLedgerEntry(Base):
     __tablename__ = "tavern_ledger_entries"
 
     id = Column(Integer, primary_key=True, index=True)
-    campaign_id = Column(Integer, ForeignKey("campaigns.id"), nullable=False)
-    settled_day = Column(Integer, nullable=False)
+    campaign_id = Column(
+        Integer, ForeignKey("campaigns.id"), nullable=False, index=True
+    )
+    settled_day = Column(Integer, nullable=False, index=True)
     payload_json = Column(JSON, nullable=False)
     net_change_gp = Column(Integer, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
