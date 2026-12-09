@@ -11,13 +11,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Campaign } from './CampaignManagement';
 import { authService } from '@/services/auth';
 import { useToast } from './ui/use-toast';
-import MDEditor from '@uiw/react-md-editor';
+import dynamic from 'next/dynamic';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Upload, Image as ImageIcon, X, Download, Trash2, ChevronDown, ChevronRight, Folder, SortAsc, SortDesc, Maximize2, Minimize2 } from 'lucide-react';
 import {getApiUrl} from "@/utils/api";
 import { useAuth } from '@/contexts/AuthContext';
 import { TavernTab } from '@/components/tavern/TavernTab';
+
+// Heavy editor (CodeMirror) — only needed while the note dialog is open.
+const MDEditor = dynamic(() => import('@uiw/react-md-editor'), { ssr: false });
 
 export interface CampaignNote {
     id: number;
@@ -214,23 +217,31 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
             setNotes(notesData);
             setImages(imagesData);
 
-            // Load image URLs
-            const urls: { [key: number]: string } = {};
-            for (const image of imagesData) {
-                try {
-                    const response = await fetch(`${getApiUrl()}${image.url}`, {
-                        headers: {
-                            ...authService.getAuthHeader(),
-                        },
-                    });
-                    if (response.ok) {
-                        const blob = await response.blob();
-                        urls[image.id] = URL.createObjectURL(blob);
-                    } else {
+            // Load image URLs in parallel (one authed fetch each)
+            const imageResults = await Promise.all(
+                imagesData.map(async (image) => {
+                    try {
+                        const response = await fetch(`${getApiUrl()}${image.url}`, {
+                            headers: {
+                                ...authService.getAuthHeader(),
+                            },
+                        });
+                        if (response.ok) {
+                            const blob = await response.blob();
+                            return [image.id, URL.createObjectURL(blob)] as const;
+                        }
                         console.warn(`Failed to load image ${image.id}: ${response.status}`);
+                        return null;
+                    } catch (error) {
+                        console.error(`Failed to load image ${image.id}:`, error);
+                        return null;
                     }
-                } catch (error) {
-                    console.error(`Failed to load image ${image.id}:`, error);
+                })
+            );
+            const urls: { [key: number]: string } = {};
+            for (const result of imageResults) {
+                if (result) {
+                    urls[result[0]] = result[1];
                 }
             }
             setImageUrls(urls);
