@@ -100,6 +100,18 @@ disable_error_code = ["arg-type", "assignment", "dict-item", "return-value"]
 module = "app.services.user_service"
 disable_error_code = ["arg-type", "assignment", "dict-item", "return-value"]
 
+# Tests rely on pytest fixtures and loose typing; keep them checked but quiet.
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+disallow_untyped_defs = false
+disable_error_code = [
+    "arg-type",
+    "assignment",
+    "dict-item",
+    "no-untyped-def",
+    "no-any-return",
+]
+
 [tool.ruff]
 target-version = "py311"
 line-length = 88
@@ -110,6 +122,12 @@ ignore = ["E501", "B008", "C901"]
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
+# conftest must set STORAGE_ROOT / DATABASE_URL before importing app modules
+"tests/conftest.py" = ["E402", "I001"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
 
 # Pylint default fail-under is 10; ORM/Pydantic-heavy code is noisy without broad disables.
 [tool.pylint.main]
