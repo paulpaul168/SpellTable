@@ -364,8 +364,50 @@ class TavernBundleResponse(BaseModel):
     ledger: list[TavernLedgerEntryResponse]
 
 
+class TavernSettlementCalc(BaseModel):
+    """The arithmetic of one tenday settlement (``settle_tenday_net`` output)."""
+
+    profit_multiplier: int
+    loss_multiplier: int
+    raw_table_gp: int
+    is_profit: bool
+    business_component_gp: int
+    fixed_income_gp_per_tenday: int
+    recurring_cost_gp_per_tenday: int
+    manual_adjustment_gp: int
+    net_change_gp: int
+
+
+class TavernBusinessTableCalc(BaseModel):
+    """Business-table resolution for one settlement (manual Nd10 sum)."""
+
+    row_id: str
+    label_de: str
+    label_en: str
+    check_total: int
+    outcome: str
+    d10_count: int
+    effect_dice: str
+    effect_dice_sum_entered: int
+    raw_table_gp: int
+    is_profit: bool
+    narrative_hint: str | None = None
+
+
+class TavernSettlePreview(BaseModel):
+    """Typed shape of the settlement preview persisted into the ledger."""
+
+    settlement: TavernSettlementCalc
+    d100_roll: int | None = None
+    business_check_total: int | None = None
+    active_flags: list[str] = []
+    tenday_settlement: bool = False
+    tenday_index: int | None = None
+    business_table: TavernBusinessTableCalc | None = None
+
+
 class TavernSettleTendayResult(BaseModel):
-    preview: dict
+    preview: TavernSettlePreview
     treasury_gp_after: int | None = None
     ledger_entry: TavernLedgerEntryResponse | None = None
 

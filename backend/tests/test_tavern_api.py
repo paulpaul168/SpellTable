@@ -788,3 +788,26 @@ def test_days_per_tenday_must_be_positive(client, admin_headers):
         headers=admin_headers,
     )
     assert response.status_code == 422
+
+
+def test_settle_preview_carries_tenday_markers(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+
+    response = client.post(
+        TAVERN.format(cid=cid) + "/settle-tenday",
+        json={"raw_table_gp": 5, "is_profit": True, "apply": True},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    result = response.json()
+    preview = result["preview"]
+    assert preview["tenday_settlement"] is True
+    assert preview["tenday_index"] == 0
+    assert preview["settlement"]["profit_multiplier"] == 5
+    assert preview["settlement"]["net_change_gp"] == 25
+    assert preview["business_table"] is None
+
+    # the persisted ledger payload keeps the same typed structure
+    payload = result["ledger_entry"]["payload_json"]
+    assert payload["tenday_settlement"] is True
+    assert payload["settlement"]["net_change_gp"] == 25

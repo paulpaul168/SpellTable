@@ -52,6 +52,7 @@ from ..models.campaign_tavern import (
     TavernOptionInstanceCreate,
     TavernOptionInstancePatch,
     TavernOptionInstanceResponse,
+    TavernSettlePreview,
     TavernSettleTendayBody,
     TavernSettleTendayResult,
     TavernStateResponse,
@@ -165,27 +166,21 @@ def promote_instances(db: Session, campaign_id: int, current_day: int) -> None:
 
 def active_instance_effects(db: Session, campaign_id: int) -> dict[str, Any]:
     """Aggregate the effect_json of all active option instances."""
-    instances = (
-        db.query(TavernOptionInstance)
+    rows: list[Any] = (
+        db.query(TavernOptionDefinition.effect_json)
+        .join(
+            TavernOptionInstance,
+            TavernOptionInstance.definition_id == TavernOptionDefinition.id,
+        )
         .filter(
             TavernOptionInstance.campaign_id == campaign_id,
             TavernOptionInstance.status == TavernInstanceStatus.ACTIVE,
         )
         .all()
     )
-    effects: list[dict[str, Any] | list[Any] | None] = []
-    for inst in instances:
-        defn = (
-            db.query(TavernOptionDefinition)
-            .filter(TavernOptionDefinition.id == inst.definition_id)
-            .first()
-        )
-        if defn:
-            ej = defn.effect_json
-            if isinstance(ej, dict) or isinstance(ej, list):
-                effects.append(ej)
-            else:
-                effects.append(None)
+    effects: list[dict[str, Any] | list[Any] | None] = [
+        ej if isinstance(ej, dict) or isinstance(ej, list) else None for (ej,) in rows
+    ]
     return aggregate_effects(effects)
 
 
@@ -649,7 +644,7 @@ def settle_tenday(
         if le:
             ledger_entry = TavernLedgerEntryResponse.model_validate(le)
     return TavernSettleTendayResult(
-        preview=preview,
+        preview=TavernSettlePreview.model_validate(preview),
         treasury_gp_after=treasury_after,
         ledger_entry=ledger_entry,
     )
