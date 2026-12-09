@@ -10,7 +10,6 @@ exceptions; the routes map them to status codes
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -63,11 +62,10 @@ class MonsterService:
         if getattr(self, "_initialized", False):
             return
         # When loading the file content (monsters) from the disk a cache mechanism is used to avoid unmarshalling the JSON
-        # content every time a monster is requested. The cache is invalidated when the file changes. Despite the binary
-        # content of a file being read every time when a monster is requested for hash calculation, this is still more
-        # efficient than reading the file content and unmarshalling the JSON every time as JSON unmarshalling is quite
-        # expensive in terms of performance and the majority of the time there are no changes to the file.
-        self.monster_file_hash: str = ""
+        # content every time a monster is requested. The cache is invalidated when the file changes. A stat-based token
+        # (mtime + size) detects changes without re-reading the file bytes, which is cheaper than hashing the content
+        # and avoids the JSON round trip entirely while the file is unchanged.
+        self.monster_file_token: str = ""
         self.monster_cache: list[Monster] | None = None
         self._initialized = True
 
@@ -124,13 +122,13 @@ class MonsterService:
     def __load_monsters_from_file(self, ignore_cache=False) -> list[Monster]:
         self._ensure_library_file()
         if not ignore_cache:
-            current_hash = self.__calculate_file_hash(self.MONSTER_FILE_PATH)
+            current_token = self.__file_token(self.MONSTER_FILE_PATH)
             if (
-                self.monster_file_hash == current_hash
+                self.monster_file_token == current_token
                 and self.monster_cache is not None
             ):
                 return self.monster_cache
-            self.monster_file_hash = current_hash
+            self.monster_file_token = current_token
 
         with open(file=self.MONSTER_FILE_PATH, encoding="utf-8") as file:
             data = json.load(file)
@@ -140,16 +138,18 @@ class MonsterService:
 
     def __save_monsters_to_file(self, monsters: list[Monster]) -> None:
         self._ensure_library_file()
-        self.monster_file_hash = ""
+        self.monster_file_token = ""
         with open(file=self.MONSTER_FILE_PATH, mode="w", encoding="utf-8") as file:
             json.dump([monster.model_dump() for monster in monsters], file, indent=2)
 
-    def __calculate_file_hash(self, file_path: str, algorithm="sha256") -> str:
-        hash_function = hashlib.new(algorithm)
-        with open(file_path, "rb") as file:
-            while chunk := file.read(8192):
-                hash_function.update(chunk)
-        return hash_function.hexdigest()
+    @staticmethod
+    def __file_token(file_path: str) -> str:
+        """Cheap change token (mtime + size) instead of hashing whole file bytes."""
+        try:
+            st = os.stat(file_path)
+        except OSError:
+            return ""
+        return f"{st.st_mtime_ns}:{st.st_size}"
 
 
 # ---------------------------------------------------------------------------

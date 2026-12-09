@@ -253,7 +253,7 @@ async def _handle_websocket_message(
     """
     try:
         message = json.loads(data)
-        logger.debug(f"Received message: {message}")
+        logger.debug("Received websocket message type: {}", message.get("type"))
 
         message_type = message.get("type")
         if message_type == "scene_update":
