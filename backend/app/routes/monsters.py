@@ -7,6 +7,7 @@ concerns (parsing, auth, status codes, responses).
 """
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -153,7 +154,7 @@ async def preview_monster_art(
 ) -> dict[str, str]:
     """Fetch D&D Beyond art into a temp preview file (admin, BYO)."""
     try:
-        return ddb_monster_art.save_preview(body.name)
+        return await run_in_threadpool(ddb_monster_art.save_preview, body.name)
     except ddb_monster_art.DdbArtError as e:
         raise HTTPException(status_code=e.status_code, detail=str(e)) from e
 
@@ -165,7 +166,9 @@ async def apply_monster_art(
 ) -> dict[str, str]:
     """Promote preview (or re-fetch) to stable art and optionally update library."""
     try:
-        result = ddb_monster_art.apply_art(body.name, preview_path=body.preview_path)
+        result = await run_in_threadpool(
+            ddb_monster_art.apply_art, body.name, preview_path=body.preview_path
+        )
     except ddb_monster_art.DdbArtError as e:
         raise HTTPException(status_code=e.status_code, detail=str(e)) from e
 

@@ -19,6 +19,7 @@ from fastapi import (
     Query,
     UploadFile,
 )
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field
@@ -314,7 +315,7 @@ async def generate_status(
     _current_user: User = Depends(require_admin_role),
 ) -> dict[str, Any]:
     """Whether ComfyUI integration is enabled and reachable."""
-    return comfyui.status()
+    return await run_in_threadpool(comfyui.status)
 
 
 @router.post("/generate")
@@ -326,7 +327,8 @@ async def generate_map_route(
     """Generate a new map via ComfyUI, or edit an existing library map with a prompt."""
     _require_comfyui()
     try:
-        result = generate_map(
+        result = await run_in_threadpool(
+            generate_map,
             prompt=body.prompt,
             negative=body.negative,
             width=body.width,
@@ -363,7 +365,8 @@ async def ai_edit_map_route(
     """Full-map AI edit → admin-only draft (viewers unchanged until accept)."""
     _require_comfyui()
     try:
-        return ai_edit_map(
+        return await run_in_threadpool(
+            ai_edit_map,
             name=body.name,
             folder=body.folder,
             prompt=body.prompt,
@@ -387,7 +390,8 @@ async def ai_inpaint_map_route(
     """Polygon inpaint → admin-only draft."""
     _require_comfyui()
     try:
-        return ai_inpaint_map(
+        return await run_in_threadpool(
+            ai_inpaint_map,
             name=body.name,
             folder=body.folder,
             prompt=body.prompt,
@@ -460,7 +464,7 @@ async def cancel_ai_job(
 ) -> dict[str, Any]:
     """Abort the in-flight ComfyUI generate/inpaint job."""
     _require_comfyui()
-    return comfyui.interrupt()
+    return await run_in_threadpool(comfyui.interrupt)
 
 
 class AiLayerRelative(BaseModel):

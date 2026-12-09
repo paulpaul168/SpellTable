@@ -6,6 +6,7 @@ only handle HTTP concerns (parsing, auth, campaign access, status codes).
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from loguru import logger
 from sqlalchemy.orm import Session
@@ -396,7 +397,7 @@ async def generate_tavern_art_route(
             detail="ComfyUI is not configured (set COMFYUI_BASE_URL)",
         )
     try:
-        path = generate_tavern_art(campaign_id, body.prompt)
+        path = await run_in_threadpool(generate_tavern_art, campaign_id, body.prompt)
     except comfyui.ComfyCancelledError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
     except Exception as e:
