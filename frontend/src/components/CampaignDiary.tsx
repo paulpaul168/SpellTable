@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
@@ -116,13 +116,8 @@ export function CampaignDiary({ campaign, onBack }: CampaignDiaryProps) {
     });
     const { toast } = useToast();
 
-    useEffect(() => {
-        loadNotes();
-    }, [campaign.id]);
-
-    const loadNotes = async () => {
+    const loadNotes = useCallback(async () => {
         try {
-            setIsLoading(true);
             const notesData = await CampaignDiaryService.getCampaignNotes(campaign.id);
             setNotes(notesData);
         } catch (error) {
@@ -134,7 +129,13 @@ export function CampaignDiary({ campaign, onBack }: CampaignDiaryProps) {
         } finally {
             setIsLoading(false);
         }
-    };
+    }, [campaign.id, toast]);
+
+    useEffect(() => {
+        void (async () => {
+            await loadNotes();
+        })();
+    }, [loadNotes]);
 
     const handleCreateNote = async () => {
         try {

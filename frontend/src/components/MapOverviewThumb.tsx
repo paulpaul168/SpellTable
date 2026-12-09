@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Map as MapIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { mapUrls } from '@/utils/mapUrls';
@@ -38,10 +38,11 @@ export const MapOverviewThumb: React.FC<MapOverviewThumbProps> = ({
         [urls.overview, urls.original, cacheBust]
     );
     const [index, setIndex] = useState(0);
-
-    useEffect(() => {
+    const [prevCandidates, setPrevCandidates] = useState(candidates);
+    if (prevCandidates !== candidates) {
+        setPrevCandidates(candidates);
         setIndex(0);
-    }, [candidates[0], candidates[1]]);
+    }
 
     const src = candidates[Math.min(index, candidates.length - 1)];
     const exhausted = index >= candidates.length;

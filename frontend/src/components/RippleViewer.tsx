@@ -70,22 +70,28 @@ export const RippleViewer: React.FC<RippleViewerProps> = ({
     const [ripplePosition, setRipplePosition] = useState<MeasurePoint>({ x: 0, y: 0 });
     const [isShaking, setIsShaking] = useState(false);
     const [measurePoints, setMeasurePoints] = useState<MeasurePoint[]>([]);
-    const [layoutTick, setLayoutTick] = useState(0);
-
-    useEffect(() => {
-        const handleResize = () => setLayoutTick((n) => n + 1);
-        window.addEventListener('resize', handleResize);
-        return () => window.removeEventListener('resize', handleResize);
-    }, []);
-
-    useEffect(() => {
-        setLayoutTick((n) => n + 1);
-    }, [playAreaRef]);
-
-    const playAreaRect = useMemo(
-        () => getPlayAreaRect(playAreaRef.current),
-        [playAreaRef, layoutTick]
+    const [playAreaRect, setPlayAreaRect] = useState<DOMRect>(() =>
+        getPlayAreaRect(null)
     );
+    const [playAreaPortalTarget, setPlayAreaPortalTarget] =
+        useState<HTMLElement | null>(null);
+
+    useEffect(() => {
+        const measure = () => {
+            setPlayAreaRect(getPlayAreaRect(playAreaRef.current));
+            setPlayAreaPortalTarget(playAreaRef.current);
+        };
+        let raf = requestAnimationFrame(measure);
+        const handleResize = () => {
+            cancelAnimationFrame(raf);
+            raf = requestAnimationFrame(measure);
+        };
+        window.addEventListener('resize', handleResize);
+        return () => {
+            cancelAnimationFrame(raf);
+            window.removeEventListener('resize', handleResize);
+        };
+    }, [playAreaRef]);
 
     const totalMeasureFeet = useMemo(
         () => pathLengthFeet(measurePoints, gridSettings, playAreaRect),
@@ -215,8 +221,6 @@ export const RippleViewer: React.FC<RippleViewerProps> = ({
     if (hidden) {
         return null;
     }
-
-    const playAreaPortalTarget = playAreaRef.current;
 
     if (!playAreaPortalTarget) {
         return null;

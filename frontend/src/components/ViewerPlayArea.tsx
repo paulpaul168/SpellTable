@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, type RefObject } from 'react';
+import React, { useEffect, useMemo, useState, type RefObject } from 'react';
 import type { Scene } from '@/types/map';
 import { Map } from '@/components/Map';
 import { InitiativeIndicator } from '@/components/InitiativeIndicator';
@@ -39,7 +39,17 @@ export function ViewerPlayArea({
     const currentTurnEntry = scene.initiativeOrder.find(
         (entry) => entry.isCurrentTurn && !entry.isKilled
     );
-    const movementPath = currentTurnEntry?.turnMovementPath ?? [];
+    const movementPath = useMemo(
+        () => currentTurnEntry?.turnMovementPath ?? [],
+        [currentTurnEntry?.turnMovementPath]
+    );
+    const [playAreaEl, setPlayAreaEl] = useState<HTMLElement | null>(null);
+    useEffect(() => {
+        const raf = requestAnimationFrame(() =>
+            setPlayAreaEl(playAreaRef.current)
+        );
+        return () => cancelAnimationFrame(raf);
+    }, [playAreaRef]);
     const showMovementTrail =
         scene.gridSettings.showMovementTrailToPlayers !== false &&
         !currentTurnEntry?.hiddenFromPlayers &&
@@ -52,7 +62,7 @@ export function ViewerPlayArea({
         return getLiveMovementPreviewPoint(
             movementPath,
             currentTurnEntry?.mapPosition,
-            playAreaRef.current,
+            playAreaEl,
             scene.gridSettings.gridCellsX ?? 25,
             scene.gridSettings.gridCellsY ?? 13
         );
@@ -62,7 +72,7 @@ export function ViewerPlayArea({
         showMovementTrail,
         scene.gridSettings.gridCellsX,
         scene.gridSettings.gridCellsY,
-        playAreaRef,
+        playAreaEl,
     ]);
 
     const movementTrail = useMemo(() => {
@@ -73,7 +83,7 @@ export function ViewerPlayArea({
             path: movementPath,
             previewPoint: movementPreviewPoint,
             gridSettings: scene.gridSettings,
-            containerRef: playAreaRef.current,
+            containerRef: playAreaEl,
             entry: currentTurnEntry,
         });
     }, [
@@ -82,7 +92,7 @@ export function ViewerPlayArea({
         scene.gridSettings,
         currentTurnEntry,
         showMovementTrail,
-        playAreaRef,
+        playAreaEl,
     ]);
 
     const hasMaps = Boolean(scene.maps?.length);

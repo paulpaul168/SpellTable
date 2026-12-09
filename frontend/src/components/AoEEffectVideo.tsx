@@ -58,7 +58,9 @@ export const AoEEffectVideo: React.FC<AoEEffectVideoProps> = ({
     const videoRef = useRef<HTMLVideoElement>(null);
     const rootRef = useRef<HTMLDivElement>(null);
     const onMetaLoadedRef = useRef(onMetaLoaded);
-    onMetaLoadedRef.current = onMetaLoaded;
+    useEffect(() => {
+        onMetaLoadedRef.current = onMetaLoaded;
+    }, [onMetaLoaded]);
 
     useEffect(() => {
         let cancelled = false;

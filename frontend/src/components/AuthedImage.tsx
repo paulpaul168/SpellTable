@@ -45,5 +45,6 @@ export const AuthedImage: React.FC<AuthedImageProps> = ({ src, alt, ...rest }) =
         );
     }
 
+    // eslint-disable-next-line @next/next/no-img-element -- authenticated blob URL; next/image cannot optimize blob: sources
     return <img src={blobUrl} alt={alt} {...rest} />;
 };

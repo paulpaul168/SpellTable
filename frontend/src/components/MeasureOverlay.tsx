@@ -32,6 +32,7 @@ export const MeasureOverlay: React.FC<MeasureOverlayProps> = ({
         return () => window.removeEventListener('resize', handleResize);
     }, []);
 
+    // eslint-disable-next-line react-hooks/refs -- overlay re-measures the play area on parent re-renders and resize ticks; the render-time read is intentional
     const containerRect = getPlayAreaRect(containerRef.current);
     const displayPoints = points.map((p) =>
         measurePointToContainerPixels(p, containerRect)

@@ -59,6 +59,7 @@ export const MapUploadDialog: React.FC<MapUploadDialogProps> = ({
             name: file.name,
             url: URL.createObjectURL(file),
         }));
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- preview object URLs mirror selectedFiles; the create/revoke lifecycle requires an effect
         setPreviewUrls(next);
         return () => {
             for (const p of next) {
@@ -74,11 +75,13 @@ export const MapUploadDialog: React.FC<MapUploadDialogProps> = ({
         setDragActive(false);
     }, []);
 
-    useEffect(() => {
+    const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
+    if (prevIsOpen !== isOpen) {
+        setPrevIsOpen(isOpen);
         if (!isOpen) {
             resetState();
         }
-    }, [isOpen, resetState]);
+    }
 
     const addFiles = (files: File[]) => {
         if (files.length === 0) return;

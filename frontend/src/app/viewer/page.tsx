@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import { Scene as SceneType } from '../../types/map';
 import { websocketService } from '../../services/websocket';
 import { RippleViewer } from '../../components/RippleViewer';
@@ -46,6 +47,7 @@ export default function ViewerPage() {
     const [isViewerBlanked, setIsViewerBlanked] = useState(false);
     const [isViewerRotated, setIsViewerRotated] = useState(false);
     const { remoteStream, isShareActive } = useScreenShareViewer();
+    const router = useRouter();
 
     // Use fixed 1.0 scale to match admin view exactly
     const displayScale = 1.0;
@@ -190,7 +192,7 @@ export default function ViewerPage() {
                 {!isShareActive && (
                     <div className="absolute top-4 right-4 z-[1100]">
                         <Button
-                            onClick={() => window.location.href = '/viewer/campaigns'}
+                            onClick={() => router.push('/viewer/campaigns')}
                             variant="outline"
                             size="sm"
                             className="glass-panel"

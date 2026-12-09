@@ -42,10 +42,21 @@ export const SaveSceneDialog: React.FC<SaveSceneDialogProps> = ({
     const [folders, setFolders] = useState<FolderItem[]>([]);
     const [isLoadingFolders, setIsLoadingFolders] = useState(false);
 
+    const [prevInit, setPrevInit] = useState({ isOpen, currentName, currentFolder });
+    if (
+        prevInit.isOpen !== isOpen ||
+        prevInit.currentName !== currentName ||
+        prevInit.currentFolder !== currentFolder
+    ) {
+        setPrevInit({ isOpen, currentName, currentFolder });
+        if (isOpen) {
+            setSceneName(currentName);
+            setFolder(currentFolder || '');
+        }
+    }
+
     useEffect(() => {
         if (!isOpen) return;
-        setSceneName(currentName);
-        setFolder(currentFolder || '');
 
         const loadFolders = async () => {
             setIsLoadingFolders(true);
@@ -68,7 +79,7 @@ export const SaveSceneDialog: React.FC<SaveSceneDialogProps> = ({
         };
 
         void loadFolders();
-    }, [isOpen, currentName, currentFolder]);
+    }, [isOpen]);
 
     const handleSave = () => {
         if (sceneName.trim()) {

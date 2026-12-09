@@ -11,7 +11,9 @@ export function useNightMode(options: UseNightModeOptions = {}) {
     const [isDarkMode, setIsDarkMode] = useState(false);
     const [brightness, setBrightness] = useState(100);
     const brightnessRef = useRef(brightness);
-    brightnessRef.current = brightness;
+    useEffect(() => {
+        brightnessRef.current = brightness;
+    }, [brightness]);
 
     const applyNightMode = useCallback(
         (enabled: boolean, nextBrightness: number, broadcast = shouldBroadcast) => {

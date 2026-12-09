@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
     Dialog,
     DialogContent,
@@ -39,13 +39,15 @@ export function TableHandoutDialog({
     const [title, setTitle] = useState('');
     const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
 
-    useEffect(() => {
+    const [prevOpen, setPrevOpen] = useState(open);
+    if (prevOpen !== open) {
+        setPrevOpen(open);
         if (!open) {
             setUploading(false);
             setTitle('');
             setSelectedImageId(null);
         }
-    }, [open]);
+    }
 
     const displayTitle = title.trim();
 

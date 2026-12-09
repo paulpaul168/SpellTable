@@ -571,17 +571,24 @@ export const MapManagement: React.FC<MapManagementProps> = ({
         onRefreshMaps();
     }, [loadAllMaps, loadMapFolders, onRefreshMaps]);
 
-    useEffect(() => {
+    const [prevIsOpen, setPrevIsOpen] = useState<boolean | null>(null);
+    if (prevIsOpen !== isOpen) {
+        setPrevIsOpen(isOpen);
         if (isOpen) {
             setSearchQuery('');
-            void loadAllMaps();
-            void loadMapFolders();
-            void fetchComfyStatus()
-                .then((s) => setComfyEnabled(s.enabled && s.reachable))
-                .catch(() => setComfyEnabled(false));
         } else {
             setSelectedMapKeys(new Set());
         }
+    }
+
+    useEffect(() => {
+        if (!isOpen) return;
+        void (async () => {
+            await Promise.all([loadAllMaps(), loadMapFolders()]);
+        })();
+        void fetchComfyStatus()
+            .then((s) => setComfyEnabled(s.enabled && s.reachable))
+            .catch(() => setComfyEnabled(false));
     }, [isOpen, loadAllMaps, loadMapFolders]);
 
     const query = searchQuery.trim().toLowerCase();
@@ -604,26 +611,41 @@ export const MapManagement: React.FC<MapManagementProps> = ({
         });
     }, [mapFolders, allAvailableMaps, query]);
 
-    useEffect(() => {
-        if (!query) return;
-        const toExpand = new Set<string>();
-        for (const f of filteredFolders) {
-            toExpand.add(f.path);
-            for (const a of ancestorPaths(f.path)) toExpand.add(a);
-        }
-        for (const m of allAvailableMaps) {
-            if (m.name.toLowerCase().includes(query) && m.folder) {
-                for (const a of ancestorPaths(m.folder)) toExpand.add(a);
+    const [prevExpandKey, setPrevExpandKey] = useState({
+        query,
+        folders: filteredFolders,
+        maps: allAvailableMaps,
+    });
+    if (
+        prevExpandKey.query !== query ||
+        prevExpandKey.folders !== filteredFolders ||
+        prevExpandKey.maps !== allAvailableMaps
+    ) {
+        setPrevExpandKey({
+            query,
+            folders: filteredFolders,
+            maps: allAvailableMaps,
+        });
+        if (query) {
+            const toExpand = new Set<string>();
+            for (const f of filteredFolders) {
+                toExpand.add(f.path);
+                for (const a of ancestorPaths(f.path)) toExpand.add(a);
+            }
+            for (const m of allAvailableMaps) {
+                if (m.name.toLowerCase().includes(query) && m.folder) {
+                    for (const a of ancestorPaths(m.folder)) toExpand.add(a);
+                }
+            }
+            if (toExpand.size > 0) {
+                setExpandedFolders((prev) => {
+                    const next = new Set(prev);
+                    toExpand.forEach((p) => next.add(p));
+                    return next;
+                });
             }
         }
-        if (toExpand.size > 0) {
-            setExpandedFolders((prev) => {
-                const next = new Set(prev);
-                toExpand.forEach((p) => next.add(p));
-                return next;
-            });
-        }
-    }, [query, filteredFolders, allAvailableMaps]);
+    }
 
     // When a folder has no maps of its own (only subfolders), preview nested maps instead
     const folderHasOnlySubfolders = useMemo(() => {

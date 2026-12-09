@@ -19,7 +19,9 @@ type Props = {
 
 export function EnemyCombatPanel({ entry, onUpdateEntry, onLinkMonster }: Props) {
     const [monster, setMonster] = useState<Monster | null>(null);
-    const [loading, setLoading] = useState(false);
+    const [loading, setLoading] = useState(() =>
+        Boolean(entry && !entry.isPlayer && entry.monsterName)
+    );
     const [error, setError] = useState<string | null>(null);
     const [library, setLibrary] = useState<Monster[]>([]);
     const [auroraLibrary, setAuroraLibrary] = useState<
@@ -31,17 +33,30 @@ export function EnemyCombatPanel({ entry, onUpdateEntry, onLinkMonster }: Props)
     const [linkQuery, setLinkQuery] = useState('');
     const [showLink, setShowLink] = useState(false);
 
-    useEffect(() => {
-        let cancelled = false;
+    const entryKey = entry
+        ? `${entry.id}|${entry.monsterName ?? ''}|${String(entry.isPlayer)}`
+        : '';
+    const [prevEntryKey, setPrevEntryKey] = useState(entryKey);
+    if (prevEntryKey !== entryKey) {
+        setPrevEntryKey(entryKey);
         if (!entry || entry.isPlayer || !entry.monsterName) {
             setMonster(null);
             setError(null);
-            return;
+        } else {
+            setLoading(true);
+            setError(null);
         }
-        setLoading(true);
-        setError(null);
+    }
+
+    const entryId = entry?.id;
+    const entryIsPlayer = Boolean(entry?.isPlayer);
+    const entryMonsterName = entry?.monsterName;
+
+    useEffect(() => {
+        if (!entryId || entryIsPlayer || !entryMonsterName) return;
+        let cancelled = false;
         monsterService
-            .getMonster(entry.monsterName)
+            .getMonster(entryMonsterName)
             .then((m) => {
                 if (!cancelled) setMonster(m);
             })
@@ -57,7 +72,7 @@ export function EnemyCombatPanel({ entry, onUpdateEntry, onLinkMonster }: Props)
         return () => {
             cancelled = true;
         };
-    }, [entry?.id, entry?.monsterName, entry?.isPlayer]);
+    }, [entryId, entryIsPlayer, entryMonsterName]);
 
     useEffect(() => {
         if (!showLink) return;

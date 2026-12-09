@@ -22,7 +22,6 @@ export function TavernTab({ campaign, isAdmin }: TavernTabProps) {
 
     const load = useCallback(async () => {
         try {
-            setLoading(true);
             const b = await tavernService.getBundle(campaign.id);
             setBundle(b);
         } catch (e) {
@@ -37,7 +36,9 @@ export function TavernTab({ campaign, isAdmin }: TavernTabProps) {
     }, [campaign.id, toast]);
 
     useEffect(() => {
-        load();
+        void (async () => {
+            await load();
+        })();
     }, [load]);
 
     if (loading || !bundle) {

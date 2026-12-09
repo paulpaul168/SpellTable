@@ -38,13 +38,6 @@ export function TavernSettlement({ campaign, isAdmin, saving, onSaving, onBundle
         };
     }, [campaign.id]);
 
-    useEffect(() => {
-        if (!useBusinessTable) {
-            setRollPreview(null);
-            setSettleD10Sum('');
-        }
-    }, [useBusinessTable]);
-
     const fetchRollPreview = async () => {
         const d100s = settleD100.trim();
         const d = parseInt(d100s, 10);
@@ -247,7 +240,14 @@ export function TavernSettlement({ campaign, isAdmin, saving, onSaving, onBundle
                         <input
                             type="checkbox"
                             checked={useBusinessTable}
-                            onChange={(e) => setUseBusinessTable(e.target.checked)}
+                            onChange={(e) => {
+                                const next = e.target.checked;
+                                setUseBusinessTable(next);
+                                if (!next) {
+                                    setRollPreview(null);
+                                    setSettleD10Sum('');
+                                }
+                            }}
                         />
                         Use business results table (manual d10 sum after lookup)
                     </label>

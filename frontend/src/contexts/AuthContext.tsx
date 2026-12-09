@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { authService, User } from '../services/auth';
 
@@ -41,7 +41,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         checkAuth();
     }, []);
 
-    const login = async (username: string, password: string) => {
+    const login = useCallback(async (username: string, password: string) => {
         const user = await authService.login({ username, password });
         setUser(user);
 
@@ -51,7 +51,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } else {
             router.push('/viewer');
         }
-    };
+    }, [router]);
 
     const logout = () => {
         authService.logout();

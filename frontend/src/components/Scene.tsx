@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
 import { Scene as SceneType, MapData, AoEMarker as AoEMarkerType, FogOfWar as FogOfWarType, MapPosition } from '../types/map';
 import { Map } from './Map';
 import { websocketService } from '@/services/websocket';
@@ -203,6 +204,7 @@ function readDockCookie(): DockCookieState {
 export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, initialDisplayScale = 1.0 }) => {
     const { toast } = useToast();
     const { user, logout, isAdmin: isUserAdmin } = useAuth();
+    const router = useRouter();
     const {
         isSharing: isScreenSharing,
         startSharing,
@@ -300,7 +302,9 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
     const displayScale = 1.0;
     const playAreaRef = useRef<HTMLDivElement>(null);
     const sceneRef = useRef(scene);
-    sceneRef.current = scene;
+    useEffect(() => {
+        sceneRef.current = scene;
+    }, [scene]);
 
     const currentTurnEntryId = scene.initiativeOrder.find(
         (e) => e.isCurrentTurn && !e.isKilled
@@ -309,20 +313,26 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
     const currentTurnEntry = scene.initiativeOrder.find(
         (e) => e.id === currentTurnEntryId
     );
-    const movementPath = currentTurnEntry?.turnMovementPath ?? [];
+    const movementPath = useMemo(
+        () => currentTurnEntry?.turnMovementPath ?? [],
+        [currentTurnEntry?.turnMovementPath]
+    );
 
     const [movementPreviewPoint, setMovementPreviewPoint] = useState<MeasurePoint | null>(
         null
     );
 
-    useEffect(() => {
+    const [prevTurnEntryId, setPrevTurnEntryId] = useState(currentTurnEntryId);
+    if (prevTurnEntryId !== currentTurnEntryId) {
+        setPrevTurnEntryId(currentTurnEntryId);
         if (!currentTurnEntryId) {
             setMovementPreviewPoint(null);
         }
-    }, [currentTurnEntryId]);
+    }
 
     useEffect(() => {
         const stored = readDockCookie();
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- restore dock layout cookie after mount; cookies are not available during SSR render
         setShowMapList(stored.showMapList);
         setShowInitiative(stored.showInitiative);
         setShowEnemyStatBlock(stored.showEnemyStatBlock);
@@ -364,6 +374,7 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                 path: movementPath,
                 previewPoint: movementPreviewPoint,
                 gridSettings: scene.gridSettings,
+                // eslint-disable-next-line react-hooks/refs -- play area DOM node for trail geometry; recomputed on re-render
                 containerRef: playAreaRef.current,
                 entry: currentTurnEntry,
             }),
@@ -389,6 +400,8 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
     }, [isAdmin]);
 
     // Re-attach AI layers from manifests if the scene lost them (HMR / save race).
+    const mapIdentityKey = (scene.maps ?? []).map((m) => mapKeyOf(m)).join('|');
+
     useEffect(() => {
         if (!isAdmin || isViewerMode) return;
         let cancelled = false;
@@ -416,7 +429,7 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
     }, [
         isAdmin,
         isViewerMode,
-        (scene.maps ?? []).map((m) => mapKeyOf(m)).join('|'),
+        mapIdentityKey,
     ]);
 
     useEffect(() => {
@@ -484,7 +497,7 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
             unsubscribe();
             websocketService.disconnect();
         };
-    }, []);
+    }, [applySceneWithAoEMigration, toast]);
 
     const applyScenePatch = useCallback(
         (buildNext: (prev: SceneType) => SceneType, options?: LiveSyncOptions) => {
@@ -1223,6 +1236,7 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         if (!currentTurnEntryId) {
             return;
         }
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- seeds the turn movement path and broadcasts via websocket; must run as an effect
         applyScenePatch((prev) => {
             const entry = prev.initiativeOrder.find(
                 (e) => e.id === currentTurnEntryId
@@ -2428,7 +2442,7 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                                         </DropdownMenuItem>
                                         <DropdownMenuItem
                                             className="text-xs cursor-pointer"
-                                            onClick={() => window.location.href = '/viewer/campaigns'}
+                                            onClick={() => router.push('/viewer/campaigns')}
                                         >
                                             <BookOpen className="h-4 w-4 mr-2" />
                                             Campaign Diary

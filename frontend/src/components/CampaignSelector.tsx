@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Button } from './ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Campaign } from './CampaignManagement';
@@ -17,13 +17,8 @@ export function CampaignSelector({ onCampaignSelect }: CampaignSelectorProps) {
     const [isLoading, setIsLoading] = useState(true);
     const { toast } = useToast();
 
-    useEffect(() => {
-        loadCampaigns();
-    }, []);
-
-    const loadCampaigns = async () => {
+    const loadCampaigns = useCallback(async () => {
         try {
-            setIsLoading(true);
             const response = await fetch(`${getApiUrl()}/campaigns/`, {
                 headers: {
                     ...authService.getAuthHeader(),
@@ -46,7 +41,13 @@ export function CampaignSelector({ onCampaignSelect }: CampaignSelectorProps) {
         } finally {
             setIsLoading(false);
         }
-    };
+    }, [toast]);
+
+    useEffect(() => {
+        void (async () => {
+            await loadCampaigns();
+        })();
+    }, [loadCampaigns]);
 
     if (isLoading) {
         return (

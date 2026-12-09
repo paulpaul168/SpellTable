@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
@@ -14,7 +14,7 @@ import { useToast } from './ui/use-toast';
 import MDEditor from '@uiw/react-md-editor';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Upload, Image, X, Download, Trash2, ChevronDown, ChevronRight, Folder, SortAsc, SortDesc, Maximize2, Minimize2 } from 'lucide-react';
+import { Upload, Image as ImageIcon, X, Download, Trash2, ChevronDown, ChevronRight, Folder, SortAsc, SortDesc, Maximize2, Minimize2 } from 'lucide-react';
 import {getApiUrl} from "@/utils/api";
 import { useAuth } from '@/contexts/AuthContext';
 import { TavernTab } from '@/components/tavern/TavernTab';
@@ -205,22 +205,8 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
     const [fullscreenNote, setFullscreenNote] = useState<CampaignNote | null>(null);
     const { toast } = useToast();
 
-    useEffect(() => {
-        loadData();
-
-        // Cleanup blob URLs on unmount
-        return () => {
-            Object.values(imageUrls).forEach(url => {
-                if (url.startsWith('blob:')) {
-                    URL.revokeObjectURL(url);
-                }
-            });
-        };
-    }, [campaign.id]);
-
-    const loadData = async () => {
+    const loadData = useCallback(async () => {
         try {
-            setIsLoading(true);
             const [notesData, imagesData] = await Promise.all([
                 CampaignNotesService.getCampaignNotes(campaign.id),
                 CampaignImagesService.getCampaignImages(campaign.id),
@@ -257,7 +243,24 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
         } finally {
             setIsLoading(false);
         }
-    };
+    }, [campaign.id, toast]);
+
+    useEffect(() => {
+        void (async () => {
+            await loadData();
+        })();
+    }, [loadData]);
+
+    // Cleanup blob URLs when the URL map changes or on unmount
+    useEffect(() => {
+        return () => {
+            Object.values(imageUrls).forEach((url) => {
+                if (url.startsWith('blob:')) {
+                    URL.revokeObjectURL(url);
+                }
+            });
+        };
+    }, [imageUrls]);
 
     // Note management functions
     const handleCreateNote = async () => {
@@ -661,7 +664,7 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
                                 {images.length === 0 ? (
                                     <Card className="bg-white dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700 col-span-full">
                                         <CardContent className="p-8 text-center">
-                                            <Image className="h-12 w-12 text-zinc-400 mx-auto mb-4" />
+                                            <ImageIcon className="h-12 w-12 text-zinc-400 mx-auto mb-4" />
                                             <p className="text-zinc-600 dark:text-zinc-400 mb-4">
                                                 No images uploaded yet. Upload the first image to get started!
                                             </p>
@@ -678,6 +681,7 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
                                         <Card key={image.id} className="bg-white dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700">
                                             <CardContent className="p-4">
                                                 <div className="aspect-square mb-4 overflow-hidden rounded-lg">
+                                                    {/* eslint-disable-next-line @next/next/no-img-element -- authenticated blob/API image URLs; next/image cannot optimize these */}
                                                     <img
                                                         src={imageUrls[image.id] || `${getApiUrl()}${image.url}`}
                                                         alt={image.original_filename}
@@ -908,6 +912,7 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
                                 {selectedImage && (
                                     <>
                                         <div className="flex-1 flex items-center justify-center w-full h-full min-h-0">
+                                            {/* eslint-disable-next-line @next/next/no-img-element -- authenticated blob/API image URLs; next/image cannot optimize these */}
                                             <img
                                                 src={imageUrls[selectedImage.id] || `${getApiUrl()}${selectedImage.url}`}
                                                 alt={selectedImage.original_filename}

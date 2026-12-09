@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
@@ -26,13 +26,8 @@ export function UserManagement() {
     });
     const { toast } = useToast();
 
-    useEffect(() => {
-        loadUsers();
-    }, []);
-
-    const loadUsers = async () => {
+    const loadUsers = useCallback(async () => {
         try {
-            setIsLoading(true);
             const userList = await authService.getUsers();
             setUsers(userList);
         } catch (error) {
@@ -44,7 +39,13 @@ export function UserManagement() {
         } finally {
             setIsLoading(false);
         }
-    };
+    }, [toast]);
+
+    useEffect(() => {
+        void (async () => {
+            await loadUsers();
+        })();
+    }, [loadUsers]);
 
     const handleCreateUser = async () => {
         try {

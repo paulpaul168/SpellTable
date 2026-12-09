@@ -285,6 +285,7 @@ export const MapTileLayer = memo(function MapTileLayer({
 
     if (tilesFailed) {
         return (
+            // eslint-disable-next-line @next/next/no-img-element -- dynamic map image URL; next/image cannot optimize these sources
             <img
                 src={urls.original}
                 alt={alt}
@@ -315,6 +316,7 @@ export const MapTileLayer = memo(function MapTileLayer({
                 overflow: 'hidden',
             }}
         >
+            {/* eslint-disable-next-line @next/next/no-img-element -- dynamically positioned map image; next/image cannot replicate the tile layout */}
             <img
                 src={urls.overview}
                 alt=""
@@ -336,6 +338,7 @@ export const MapTileLayer = memo(function MapTileLayer({
                 onDragStart={(e) => e.preventDefault()}
             />
             {visibleTiles.map((tile) => (
+                // eslint-disable-next-line @next/next/no-img-element -- dynamically positioned map tiles; next/image cannot replicate the tile layout
                 <img
                     key={tile.key}
                     src={tile.url}
