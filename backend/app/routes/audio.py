@@ -2,9 +2,8 @@
 This module contains the audio routes for the FastAPI app.
 """
 
-import asyncio
 import mimetypes
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
@@ -24,16 +23,6 @@ def stream_file(file_path: Path) -> Generator[bytes, None, None]:
     with open(file_path, "rb") as f:
         while chunk := f.read(chunk_size):
             yield chunk
-
-
-async def async_stream_generator(file_path: Path) -> AsyncGenerator[bytes, None]:
-    """Wrap the synchronous generator in an async context."""
-    # Create a thread pool executor for the blocking file operations
-    loop = asyncio.get_event_loop()
-
-    # Start streaming in a separate thread
-    for chunk in await loop.run_in_executor(None, lambda: list(stream_file(file_path))):
-        yield chunk
 
 
 @router.get("/file/{category}/{filename:path}")
@@ -67,7 +56,7 @@ async def get_audio_file(category: str, filename: str) -> StreamingResponse:
 
         # Stream the file instead of returning it all at once
         return StreamingResponse(
-            async_stream_generator(file_path),
+            stream_file(file_path),
             media_type=media_type,
             headers={
                 "Accept-Ranges": "bytes",
