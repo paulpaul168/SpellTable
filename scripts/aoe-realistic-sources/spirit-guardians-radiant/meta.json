@@ -1,0 +1,17 @@
+{
+  "sourceUrl": "comfyui-wan-2.1",
+  "sourceTitle": "AI-generated Wan 2.1 T2V (wan2.1_t2v_1.3B_fp16.safetensors)",
+  "license": "AI-generated (Wan 2.1)",
+  "prompt": "orthographic top-down bird's eye view looking straight down, flat swirling spectral spirit guardians aura ring on the ground plane, ethereal gold white radiant energy orbiting center as a circular AoE, abstract golden glowing swirl same motion language as a magical vortex, no creatures no birds no figures, pure black void background, seamless looping swirl",
+  "negative": "side view, profile view, eye-level camera, looking sideways, horizon line, ground plane edge, vertical flame rising upward like a torch, standing billboard fire, 3/4 perspective, tilted camera, scenery, landscape, people, characters, text, watermark, logo, gray floor, letterboxing, camera move, shaky cam, blurry, low quality, white background, studio backdrop, static image, still photograph, frozen pose, motionless, no movement",
+  "seed": 685871544,
+  "model": "wan2.1_t2v_1.3B_fp16.safetensors",
+  "width": 720,
+  "height": 720,
+  "length": 49,
+  "fps": 16.0,
+  "fit": "ball",
+  "blendMode": "screen",
+  "loop": true,
+  "zoom": 1.8
+}

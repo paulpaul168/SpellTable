@@ -1,0 +1,17 @@
+{
+  "sourceUrl": "comfyui-wan-2.1",
+  "sourceTitle": "AI-generated Wan 2.1 T2V (wan2.1_t2v_14B_bf16.safetensors)",
+  "license": "AI-generated (Wan 2.1)",
+  "prompt": "orthographic top-down bird's eye view looking straight down, solid opaque mass of purple-black writhing tentacles completely covering a full square like a filled tentacle pancake, mid-tone luminous purple tentacles visible in the exact center and every part of the square, dense tentacle texture everywhere inside, filled solid not a ring, not a portal, not hollow, no empty middle, no faces no creatures no characters, pure black only outside the square, seamless looping writhe",
+  "negative": "side view, profile view, eye-level camera, looking sideways, horizon line, ground plane edge, vertical flame rising upward like a torch, standing billboard fire, 3/4 perspective, tilted camera, scenery, landscape, people, characters, text, watermark, logo, gray floor, letterboxing, camera move, shaky cam, blurry, low quality, white background, studio backdrop, static image, still photograph, frozen pose, motionless, no movement",
+  "seed": 617632911,
+  "model": "wan2.1_t2v_14B_bf16.safetensors",
+  "width": 720,
+  "height": 720,
+  "length": 49,
+  "fps": 16.0,
+  "fit": "stretch",
+  "blendMode": "screen",
+  "loop": true,
+  "zoom": 1.2
+}

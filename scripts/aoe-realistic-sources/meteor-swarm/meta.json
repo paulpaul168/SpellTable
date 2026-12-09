@@ -1,0 +1,17 @@
+{
+  "sourceUrl": "comfyui-wan-2.1",
+  "sourceTitle": "AI-generated Wan 2.1 T2V (wan2.1_t2v_1.3B_fp16.safetensors)",
+  "license": "AI-generated (Wan 2.1)",
+  "prompt": "orthographic top-down bird's eye view looking straight down onto black void, scattered field of many small bright orange yellow fireball crater explosions popping across the full frame like a meteor storm seen from above, twelve or more separate mini explosions at random positions including center and edges each with glowing fire and sparks, busy scattered impacts covering the circle, not a sparse ring, not one big blast, seamless looping barrage",
+  "negative": "side view, profile view, eye-level camera, looking sideways, horizon line, ground plane edge, vertical flame rising upward like a torch, standing billboard fire, 3/4 perspective, tilted camera, scenery, landscape, people, characters, text, watermark, logo, gray floor, letterboxing, camera move, shaky cam, blurry, low quality, white background, studio backdrop, static image, still photograph, frozen pose, motionless, no movement",
+  "seed": 1221135414,
+  "model": "wan2.1_t2v_1.3B_fp16.safetensors",
+  "width": 720,
+  "height": 720,
+  "length": 49,
+  "fps": 16.0,
+  "fit": "ball",
+  "blendMode": "screen",
+  "loop": true,
+  "zoom": 1.4
+}

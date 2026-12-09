@@ -1,0 +1,18 @@
+{
+  "sourceUrl": "comfyui-wan-2.1",
+  "sourceTitle": "AI-generated Wan 2.1 T2V (wan2.1_t2v_14B_bf16.safetensors)",
+  "license": "AI-generated (Wan 2.1)",
+  "prompt": "orthographic top-down bird's eye view looking straight down, flat 2D filled isosceles triangle of solid opaque purple magenta dread mist completely covering the triangle like a filled purple pancake of fear smoke, sharp apex tip exactly touching the top center edge of the frame, wide base spanning the entire bottom edge, bright purple mist visible in the exact center and every part of the triangle, filled solid not a hollow outline not a frame, no empty black middle, no characters, pure black only outside the triangle, seamless loop",
+  "negative": "side view, profile view, eye-level camera, looking sideways, horizon line, ground plane edge, vertical flame rising upward like a torch, standing billboard fire, 3/4 perspective, tilted camera, scenery, landscape, people, characters, text, watermark, logo, gray floor, letterboxing, camera move, shaky cam, blurry, low quality, white background, studio backdrop, static image, still photograph, frozen pose, motionless, no movement",
+  "seed": 2022750314,
+  "model": "wan2.1_t2v_14B_bf16.safetensors",
+  "width": 720,
+  "height": 720,
+  "length": 49,
+  "fps": 16.0,
+  "fit": "cone",
+  "blendMode": "screen",
+  "loop": true,
+  "scale": 1.2,
+  "processNote": "Procedural purple dread mist fill; scale 1.2"
+}

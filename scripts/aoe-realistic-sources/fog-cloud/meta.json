@@ -1,8 +1,17 @@
 {
-  "sourceUrl": "https://mixkit.co/free-stock-video/smoke/",
-  "sourceTitle": "Mixkit — Gray smoke flowing (101421)",
-  "license": "Mixkit Free License",
+  "sourceUrl": "comfyui-wan-2.1",
+  "sourceTitle": "AI-generated Wan 2.1 T2V (wan2.1_t2v_1.3B_fp16.safetensors)",
+  "license": "AI-generated (Wan 2.1)",
+  "prompt": "orthographic top-down bird's eye view looking straight down, flat 2D circular disk of dense gray white mist completely filling a round area edge to edge like fog painted on a battlemap, soft swirling particulate texture throughout the whole disk including the center, no hollow middle, no cloud tops, no side billow, no horizon, no 3D storm, pure black only outside the circle, seamless looping drift",
+  "negative": "side view, profile view, eye-level camera, looking sideways, horizon line, ground plane edge, vertical flame rising upward like a torch, standing billboard fire, 3/4 perspective, tilted camera, scenery, landscape, people, characters, text, watermark, logo, gray floor, letterboxing, camera move, shaky cam, blurry, low quality, white background, studio backdrop, static image, still photograph, frozen pose, motionless, no movement",
+  "seed": 83398665,
+  "model": "wan2.1_t2v_1.3B_fp16.safetensors",
+  "width": 720,
+  "height": 720,
+  "length": 49,
+  "fps": 16.0,
   "fit": "ball",
   "blendMode": "screen",
-  "loop": true
+  "loop": true,
+  "zoom": 1.6
 }

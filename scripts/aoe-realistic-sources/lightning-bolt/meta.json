@@ -1,7 +1,15 @@
 {
-  "sourceUrl": "https://mixkit.co/free-stock-video/storm/",
-  "sourceTitle": "Mixkit — Lightning striking in the night sky (4425)",
-  "license": "Mixkit Free License",
+  "sourceUrl": "comfyui-wan-2.1",
+  "sourceTitle": "AI-generated Wan 2.1 T2V (wan2.1_t2v_1.3B_fp16.safetensors)",
+  "license": "AI-generated (Wan 2.1)",
+  "prompt": "orthographic top-down bird's eye view looking straight down onto a battlemap, flat 2D bright electric blue-white zigzag lightning path drawn across the middle of the frame from left to right, thick glowing crackling line on pure black, sparks along the path, no vertical height, no side view beam, seamless loop",
+  "negative": "side view, profile view, eye-level camera, looking sideways, horizon line, ground plane edge, vertical flame rising upward like a torch, standing billboard fire, 3/4 perspective, tilted camera, scenery, landscape, people, characters, text, watermark, logo, gray floor, letterboxing, camera move, shaky cam, blurry, low quality, white background, studio backdrop",
+  "seed": 25151,
+  "model": "wan2.1_t2v_1.3B_fp16.safetensors",
+  "width": 832,
+  "height": 480,
+  "length": 49,
+  "fps": 16.0,
   "fit": "line-fill",
   "blendMode": "screen",
   "loop": true

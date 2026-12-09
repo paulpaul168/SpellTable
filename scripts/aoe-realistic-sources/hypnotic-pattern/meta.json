@@ -1,0 +1,17 @@
+{
+  "sourceUrl": "comfyui-wan-2.1",
+  "sourceTitle": "AI-generated Wan 2.1 T2V (wan2.1_t2v_1.3B_fp16.safetensors)",
+  "license": "AI-generated (Wan 2.1)",
+  "prompt": "orthographic top-down bird's eye view looking straight down, solid opaque square like a filled magical carpet of shifting hypnotic magenta indigo purple geometric ribbons and kaleidoscope patterns covering every pixel of the square including the exact center, bright luminous purple visible in the middle, filled solid not a tunnel not a hollow ring not a portal, no empty black center, no characters, pure black only outside the square, seamless looping morph",
+  "negative": "side view, profile view, eye-level camera, looking sideways, horizon line, ground plane edge, vertical flame rising upward like a torch, standing billboard fire, 3/4 perspective, tilted camera, scenery, landscape, people, characters, text, watermark, logo, gray floor, letterboxing, camera move, shaky cam, blurry, low quality, white background, studio backdrop, static image, still photograph, frozen pose, motionless, no movement",
+  "seed": 1362287768,
+  "model": "wan2.1_t2v_1.3B_fp16.safetensors",
+  "width": 720,
+  "height": 720,
+  "length": 49,
+  "fps": 16.0,
+  "fit": "stretch",
+  "blendMode": "screen",
+  "loop": true,
+  "zoom": 1.2
+}
