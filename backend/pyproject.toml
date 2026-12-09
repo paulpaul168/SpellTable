@@ -81,6 +81,13 @@ disable_error_code = ["arg-type", "assignment", "dict-item"]
 module = "app.services.map_service"
 disable_error_code = ["arg-type", "assignment", "dict-item"]
 
+# Campaign code touches legacy Column-style ORM attributes, so plain
+# reads/writes/returns of model fields trip these codes (same rationale as
+# tavern_service).
+[[tool.mypy.overrides]]
+module = "app.services.campaign_service"
+disable_error_code = ["arg-type", "assignment", "dict-item", "return-value"]
+
 [tool.ruff]
 target-version = "py311"
 line-length = 88
