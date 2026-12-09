@@ -299,9 +299,7 @@ def delete_scene_image(scene_id: str, image_id: str) -> None:
         scene_data = json.load(buffer)
 
     images = scene_data.get("images") or []
-    image_to_delete = next(
-        (img for img in images if img.get("id") == image_id), None
-    )
+    image_to_delete = next((img for img in images if img.get("id") == image_id), None)
     if not image_to_delete:
         raise SceneNotFoundError("Image not found")
 
@@ -332,12 +330,7 @@ def rename_folder(folder_path: str, new_name: str) -> None:
         raise SceneNotFoundError("Folder not found")
 
     new_name = (new_name or "").strip()
-    if (
-        not new_name
-        or "/" in new_name
-        or "\\" in new_name
-        or new_name in (".", "..")
-    ):
+    if not new_name or "/" in new_name or "\\" in new_name or new_name in (".", ".."):
         raise SceneValidationError("Invalid folder name")
 
     new_path = old_path.parent / new_name
@@ -364,9 +357,7 @@ def rename_folder(folder_path: str, new_name: str) -> None:
                         # Sibling rename: parent/new_name
                         parent = os.path.dirname(folder_path)
                         scene_data["folder"] = (
-                            os.path.join(parent, new_name)
-                            if parent
-                            else new_name
+                            os.path.join(parent, new_name) if parent else new_name
                         )
                     elif current_folder.startswith(
                         folder_path + os.sep

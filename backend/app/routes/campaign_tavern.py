@@ -234,9 +234,7 @@ async def update_tavern_definition(
     try:
         return update_definition(db, campaign_id, definition_id, body)
     except TavernNotFoundError as e:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=str(e)
-        ) from e
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
 
 
 @router.post(
@@ -253,9 +251,7 @@ async def create_tavern_instance(
     try:
         return create_instance(db, campaign_id, body)
     except TavernNotFoundError as e:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=str(e)
-        ) from e
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
 
 
 @router.patch(
@@ -277,9 +273,7 @@ async def patch_tavern_instance(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)
         ) from e
     except TavernNotFoundError as e:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=str(e)
-        ) from e
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
 
 
 @router.post(
@@ -330,9 +324,7 @@ async def patch_tavern_ledger_entry(
     try:
         return patch_ledger_entry(db, campaign_id, entry_id, body)
     except TavernNotFoundError as e:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=str(e)
-        ) from e
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
 
 
 @router.delete(
@@ -349,6 +341,4 @@ async def delete_tavern_ledger_entry(
     try:
         return delete_ledger_entry(db, campaign_id, entry_id)
     except TavernNotFoundError as e:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=str(e)
-        ) from e
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
