@@ -149,7 +149,7 @@ export default function ViewerPage() {
         <ProtectedRoute>
             <>
             <div
-                className="dark flex h-dvh w-dvw overflow-hidden bg-gameboard"
+                className="dark relative flex h-dvh w-dvw overflow-hidden bg-gameboard"
                 style={{
                     transform: isViewerRotated ? 'rotate(180deg)' : 'none',
                     transformOrigin: 'center center',
@@ -179,16 +179,16 @@ export default function ViewerPage() {
 
                 {/* Display Scale Indicator */}
                 {!isShareActive && displayScale !== 1.0 && (
-                    <div className="glass-panel absolute bottom-4 right-16 z-50 rounded px-2 py-1 text-xs text-muted-foreground">
+                    <div className="glass-panel absolute bottom-4 right-16 z-[1100] rounded px-2 py-1 text-xs text-muted-foreground">
                         <div className="flex items-center gap-2">
                             <span>Scaling: {(displayScale * 100).toFixed(1)}%</span>
                         </div>
                     </div>
                 )}
 
-                {/* Navigation Button */}
+                {/* Navigation Button — above play-area layers (aoe/fog ~100–150+) */}
                 {!isShareActive && (
-                    <div className="absolute top-4 right-4 z-50">
+                    <div className="absolute top-4 right-4 z-[1100]">
                         <Button
                             onClick={() => window.location.href = '/viewer/campaigns'}
                             variant="outline"

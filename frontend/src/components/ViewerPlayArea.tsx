@@ -107,7 +107,7 @@ export function ViewerPlayArea({
                 </div>
             )}
 
-            <div className="absolute inset-0">
+            <div className="absolute inset-0 pointer-events-none">
                 {scene.maps &&
                     (() => {
                         const byKey = mapsByKeyMap(scene.maps);
@@ -152,7 +152,7 @@ export function ViewerPlayArea({
             />
 
             <div
-                className="absolute inset-0"
+                className="absolute inset-0 pointer-events-none"
                 style={{ zIndex: playAreaLayerZIndex(scene.maps?.length ?? 0, 'aoe') }}
             >
                 {scene.aoeMarkers?.map((marker) => (
@@ -173,7 +173,7 @@ export function ViewerPlayArea({
             </div>
 
             <div
-                className="absolute inset-0"
+                className="absolute inset-0 pointer-events-none"
                 style={{ zIndex: playAreaLayerZIndex(scene.maps?.length ?? 0, 'fog') }}
             >
                 {scene.fogOfWar?.map((fog) => (
