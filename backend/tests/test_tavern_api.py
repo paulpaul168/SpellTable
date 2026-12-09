@@ -1,0 +1,554 @@
+"""Tavern API characterization tests: state, catalog, purchases, settlement, ledger.
+
+These lock in the CURRENT behavior of the tavern simulation; the hardening
+phase flips only the tests that correspond to intentional changes.
+"""
+
+from uuid import uuid4
+
+TAVERN = "/campaigns/{cid}/tavern"
+
+
+def _campaign_id(client, admin_headers) -> int:
+    response = client.post(
+        "/campaigns/",
+        json={"name": f"Tavern Camp {uuid4().hex[:8]}", "description": "t"},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["id"]
+
+
+def _bundle(client, admin_headers, cid) -> dict:
+    response = client.get(TAVERN.format(cid=cid), headers=admin_headers)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _create_definition(client, admin_headers, cid, **overrides) -> int:
+    payload = {
+        "name": f"Option {uuid4().hex[:6]}",
+        "description": "test option",
+        "purchase_cost_gp": 0,
+        "setup_days": 0,
+        "effect_json": None,
+        "sort_order": 0,
+    }
+    payload.update(overrides)
+    response = client.post(
+        TAVERN.format(cid=cid) + "/definitions", json=payload, headers=admin_headers
+    )
+    assert response.status_code == 200, response.text
+    bundle = response.json()
+    return bundle["definitions"][-1]["id"]
+
+
+def _purchase(client, admin_headers, cid, definition_id) -> dict:
+    response = client.post(
+        TAVERN.format(cid=cid) + "/instances",
+        json={"definition_id": definition_id},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200, response.text
+    bundle = response.json()
+    return next(i for i in bundle["instances"] if i["definition_id"] == definition_id)
+
+
+def test_bundle_defaults(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+
+    bundle = _bundle(client, admin_headers, cid)
+
+    state = bundle["state"]
+    assert state["current_day"] == 0
+    assert state["valuation"] == 0
+    assert state["condition"] == "modest"
+    assert state["treasury_gp"] == 0
+    assert state["days_per_tenday"] == 10
+    assert bundle["multipliers"] == {"profit": 5, "loss": 5}
+    assert bundle["definitions"] == []
+    assert bundle["instances"] == []
+    assert bundle["ledger"] == []
+    assert bundle["active_effects"] == {
+        "fixed_income_gp_per_tenday": 0,
+        "recurring_cost_gp_per_tenday": 0,
+        "business_roll_bonus": 0,
+        "valuation_bonus": 0,
+        "flags": [],
+    }
+
+
+def test_update_state_validates_condition(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+
+    response = client.put(
+        TAVERN.format(cid=cid) + "/state",
+        json={"condition": "royal"},
+        headers=admin_headers,
+    )
+    assert response.status_code == 400
+    assert "Invalid condition" in response.json()["detail"]
+
+    response = client.put(
+        TAVERN.format(cid=cid) + "/state",
+        json={"condition": " wealthy "},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    bundle = response.json()
+    assert bundle["state"]["condition"] == "wealthy"
+    assert bundle["multipliers"] == {"profit": 9, "loss": 8}
+
+
+def test_state_update_promotes_ready_instances(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+    definition_id = _create_definition(client, admin_headers, cid, setup_days=5)
+    instance = _purchase(client, admin_headers, cid, definition_id)
+    assert instance["status"] == "pending_setup"
+    assert instance["activates_on_day"] == 5
+
+    response = client.put(
+        TAVERN.format(cid=cid) + "/state",
+        json={"current_day": 10},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    statuses = {i["id"]: i["status"] for i in response.json()["instances"]}
+    assert statuses[instance["id"]] == "active"
+
+
+def test_advance_days_promotes_after_setup(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+    definition_id = _create_definition(
+        client,
+        admin_headers,
+        cid,
+        setup_days=5,
+        effect_json={"kind": "fixed_income_gp_per_tenday", "amount": 10},
+    )
+    instance = _purchase(client, admin_headers, cid, definition_id)
+
+    response = client.post(
+        TAVERN.format(cid=cid) + "/advance-days",
+        json={"days": 4},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    bundle = response.json()
+    assert bundle["state"]["current_day"] == 4
+    assert (
+        next(i for i in bundle["instances"] if i["id"] == instance["id"])["status"]
+        == "pending_setup"
+    )
+    assert bundle["active_effects"]["fixed_income_gp_per_tenday"] == 0
+
+    response = client.post(
+        TAVERN.format(cid=cid) + "/advance-days",
+        json={"days": 2},
+        headers=admin_headers,
+    )
+    bundle = response.json()
+    assert bundle["state"]["current_day"] == 6
+    assert (
+        next(i for i in bundle["instances"] if i["id"] == instance["id"])["status"]
+        == "active"
+    )
+    assert bundle["active_effects"]["fixed_income_gp_per_tenday"] == 10
+
+
+def test_zero_setup_days_activates_immediately(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+    definition_id = _create_definition(client, admin_headers, cid, setup_days=0)
+
+    instance = _purchase(client, admin_headers, cid, definition_id)
+
+    assert instance["status"] == "active"
+    assert instance["purchased_on_day"] == 0
+    assert instance["activates_on_day"] == 0
+
+
+def test_definition_update_and_missing(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+    definition_id = _create_definition(client, admin_headers, cid)
+
+    response = client.put(
+        TAVERN.format(cid=cid) + f"/definitions/{definition_id}",
+        json={"name": "Renamed Option", "is_archived": True},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    definition = next(
+        d for d in response.json()["definitions"] if d["id"] == definition_id
+    )
+    assert definition["name"] == "Renamed Option"
+    assert definition["is_archived"] is True
+
+    response = client.put(
+        TAVERN.format(cid=cid) + "/definitions/999999",
+        json={"name": "Ghost"},
+        headers=admin_headers,
+    )
+    assert response.status_code == 404
+
+
+def test_instance_cancel_is_the_only_patch(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+    definition_id = _create_definition(client, admin_headers, cid)
+    instance = _purchase(client, admin_headers, cid, definition_id)
+
+    response = client.patch(
+        TAVERN.format(cid=cid) + f"/instances/{instance['id']}",
+        json={"status": "active"},
+        headers=admin_headers,
+    )
+    assert response.status_code == 400
+
+    response = client.patch(
+        TAVERN.format(cid=cid) + f"/instances/{instance['id']}",
+        json={"status": "cancelled"},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    statuses = {i["id"]: i["status"] for i in response.json()["instances"]}
+    assert statuses[instance["id"]] == "cancelled"
+
+    response = client.patch(
+        TAVERN.format(cid=cid) + "/instances/999999",
+        json={"status": "cancelled"},
+        headers=admin_headers,
+    )
+    assert response.status_code == 404
+
+
+def test_cancelled_instance_stops_contributing_effects(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+    definition_id = _create_definition(
+        client,
+        admin_headers,
+        cid,
+        effect_json={"kind": "recurring_cost_gp_per_tenday", "amount": 25},
+    )
+    instance = _purchase(client, admin_headers, cid, definition_id)
+    assert instance["status"] == "active"
+
+    client.patch(
+        TAVERN.format(cid=cid) + f"/instances/{instance['id']}",
+        json={"status": "cancelled"},
+        headers=admin_headers,
+    )
+
+    bundle = _bundle(client, admin_headers, cid)
+    assert bundle["active_effects"]["recurring_cost_gp_per_tenday"] == 0
+
+
+def test_settle_preview_does_not_apply(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+
+    response = client.post(
+        TAVERN.format(cid=cid) + "/settle-tenday",
+        json={"raw_table_gp": 50, "is_profit": True, "apply": False},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["treasury_gp_after"] is None
+    assert result["ledger_entry"] is None
+    assert result["preview"]["settlement"]["net_change_gp"] == 250
+
+    bundle = _bundle(client, admin_headers, cid)
+    assert bundle["state"]["treasury_gp"] == 0
+    assert bundle["ledger"] == []
+
+
+def test_settle_manual_gp_applies_to_treasury(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+
+    response = client.post(
+        TAVERN.format(cid=cid) + "/settle-tenday",
+        json={"raw_table_gp": 50, "is_profit": True, "apply": True},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["treasury_gp_after"] == 250
+    entry = result["ledger_entry"]
+    assert entry["net_change_gp"] == 250
+    assert entry["settled_day"] == 0
+    assert entry["payload_json"]["settlement"]["business_component_gp"] == 250
+
+    bundle = _bundle(client, admin_headers, cid)
+    assert bundle["state"]["treasury_gp"] == 250
+    assert len(bundle["ledger"]) == 1
+
+
+def test_settle_business_table_profit(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+    client.put(
+        TAVERN.format(cid=cid) + "/state",
+        json={"valuation": 30},
+        headers=admin_headers,
+    )
+
+    # 80 + 30 = 110 -> excellent_profit (4d10, range 4-40); entered sum 20
+    response = client.post(
+        TAVERN.format(cid=cid) + "/settle-tenday",
+        json={
+            "d100_roll": 80,
+            "use_business_table": True,
+            "effect_dice_sum": 20,
+            "apply": True,
+        },
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["preview"]["business_check_total"] == 110
+    assert result["preview"]["business_table"]["row_id"] == "excellent_profit"
+    # 20 raw profit gp * modest profit multiplier 5
+    assert result["treasury_gp_after"] == 100
+
+
+def test_settle_business_table_loss(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+
+    # 10 + 0 = 10 -> major_loss (2d10, range 2-20); entered sum 10
+    response = client.post(
+        TAVERN.format(cid=cid) + "/settle-tenday",
+        json={
+            "d100_roll": 10,
+            "use_business_table": True,
+            "effect_dice_sum": 10,
+            "apply": True,
+        },
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["preview"]["business_table"]["row_id"] == "major_loss"
+    # 10 raw loss gp * modest loss multiplier 5
+    assert result["treasury_gp_after"] == -50
+
+
+def test_settle_business_table_validation(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+    base = TAVERN.format(cid=cid) + "/settle-tenday"
+
+    response = client.post(
+        base,
+        json={"use_business_table": True, "effect_dice_sum": 5},
+        headers=admin_headers,
+    )
+    assert response.status_code == 400
+    assert "d100_roll" in response.json()["detail"]
+
+    response = client.post(
+        base, json={"d100_roll": 50, "use_business_table": True}, headers=admin_headers
+    )
+    assert response.status_code == 400
+    assert "effect_dice_sum" in response.json()["detail"]
+
+    # 50 + 0 = 50 -> break_even (0d10, valid sum 0 only)
+    response = client.post(
+        base,
+        json={"d100_roll": 50, "use_business_table": True, "effect_dice_sum": 5},
+        headers=admin_headers,
+    )
+    assert response.status_code == 400
+    assert "0 und 0" in response.json()["detail"]
+
+    response = client.post(
+        base,
+        json={"d100_roll": 0, "use_business_table": True, "effect_dice_sum": 5},
+        headers=admin_headers,
+    )
+    assert response.status_code == 422
+
+    response = client.post(
+        base, json={"raw_table_gp": -5, "apply": True}, headers=admin_headers
+    )
+    assert response.status_code == 422
+
+
+def test_settle_includes_active_effects(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+    _create_definition(
+        client,
+        admin_headers,
+        cid,
+        effect_json={"kind": "fixed_income_gp_per_tenday", "amount": 10},
+    )
+    # buy every definition so the fixed income is active
+    for definition in _bundle(client, admin_headers, cid)["definitions"]:
+        _purchase(client, admin_headers, cid, definition["id"])
+
+    response = client.post(
+        TAVERN.format(cid=cid) + "/settle-tenday",
+        json={"raw_table_gp": 0, "is_profit": True, "apply": True},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    result = response.json()
+    # breakeven business (0) + fixed income 10
+    assert result["preview"]["settlement"]["net_change_gp"] == 10
+    assert result["treasury_gp_after"] == 10
+
+
+def test_ledger_manual_add_patch_delete(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+
+    response = client.post(
+        TAVERN.format(cid=cid) + "/ledger",
+        json={"settled_day": 3, "net_change_gp": -20, "note": "roofs repaired"},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    bundle = response.json()
+    assert bundle["state"]["treasury_gp"] == -20
+    entry_id = bundle["ledger"][0]["id"]
+    assert bundle["ledger"][0]["payload_json"]["manual_entry"] is True
+
+    response = client.patch(
+        TAVERN.format(cid=cid) + f"/ledger/{entry_id}",
+        json={"net_change_gp": 30},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    # treasury delta: entry -20 -> +30 means +50, so -20 + 50 = 30
+    assert response.json()["state"]["treasury_gp"] == 30
+
+    response = client.delete(
+        TAVERN.format(cid=cid) + f"/ledger/{entry_id}", headers=admin_headers
+    )
+    assert response.status_code == 200
+    # deleting reverses the entry's current net (+30), back to the pre-entry 0
+    assert response.json()["state"]["treasury_gp"] == 0
+
+    response = client.delete(
+        TAVERN.format(cid=cid) + "/ledger/999999", headers=admin_headers
+    )
+    assert response.status_code == 404
+
+
+def test_catalog_export_and_import(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+    _create_definition(
+        client,
+        admin_headers,
+        cid,
+        name="Bouncers",
+        purchase_cost_gp=100,
+        setup_days=2,
+        effect_json={"kind": "business_roll_bonus", "amount": 2},
+    )
+    _create_definition(client, admin_headers, cid, name="Insurance")
+
+    response = client.get(
+        TAVERN.format(cid=cid) + "/catalog-export",
+        params={"catalog_name": "Pack"},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    exported = response.json()
+    assert exported["version"] == 1
+    assert exported["catalog_name"] == "Pack"
+    names = [d["name"] for d in exported["definitions"]]
+    assert names == ["Bouncers", "Insurance"]
+    assert exported["definitions"][0]["group"] is None
+
+    # append: existing names are skipped, new one added
+    response = client.post(
+        TAVERN.format(cid=cid) + "/catalog-import",
+        json={
+            "mode": "append",
+            "definitions": [
+                {"name": "Bouncers"},
+                {"name": "Guards"},
+            ],
+        },
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["added"] == 1
+    assert result["skipped"] == 1
+    assert len(result["bundle"]["definitions"]) == 3
+
+    # replace_all wipes everything first
+    response = client.post(
+        TAVERN.format(cid=cid) + "/catalog-import",
+        json={"mode": "replace_all", "definitions": [{"name": "Only One"}]},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["added"] == 1
+    assert [d["name"] for d in result["bundle"]["definitions"]] == ["Only One"]
+
+
+def test_reset_keeps_catalog_definitions(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+    definition_id = _create_definition(client, admin_headers, cid, setup_days=5)
+    _purchase(client, admin_headers, cid, definition_id)
+    client.post(
+        TAVERN.format(cid=cid) + "/settle-tenday",
+        json={"raw_table_gp": 50, "is_profit": True, "apply": True},
+        headers=admin_headers,
+    )
+
+    response = client.post(TAVERN.format(cid=cid) + "/reset", headers=admin_headers)
+    assert response.status_code == 200
+    bundle = response.json()
+    assert bundle["state"]["current_day"] == 0
+    assert bundle["state"]["treasury_gp"] == 0
+    assert bundle["state"]["condition"] == "modest"
+    assert bundle["instances"] == []
+    assert bundle["ledger"] == []
+    assert len(bundle["definitions"]) == 1
+
+
+def test_business_table_reference_and_preview(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+
+    response = client.get(
+        TAVERN.format(cid=cid) + "/business-table", headers=admin_headers
+    )
+    assert response.status_code == 200
+    table = response.json()
+    assert len(table["rows"]) == 10
+    assert table["rows"][0]["result_band"] == "≤ 0"
+    assert "valuation" in table["formula_en"]
+
+    client.put(
+        TAVERN.format(cid=cid) + "/state",
+        json={"valuation": 30, "situational_business_bonus": 20},
+        headers=admin_headers,
+    )
+    response = client.post(
+        TAVERN.format(cid=cid) + "/business-table-preview",
+        json={"d100_roll": 10},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    preview = response.json()
+    assert preview["check_total"] == 60
+    assert preview["row_id"] == "break_even"
+    assert preview["outcome"] == "breakeven"
+    assert preview["d10_count"] == 0
+    assert preview["modifier_breakdown"] == {
+        "d100": 10,
+        "valuation": 30,
+        "valuation_bonus_upgrades": 0,
+        "situational_bonus": 20,
+        "roll_bonus_upgrades": 0,
+    }
+
+
+def test_access_control(client, admin_headers, user_headers):
+    cid = _campaign_id(client, admin_headers)
+    _payload, headers = user_headers
+
+    response = client.get(TAVERN.format(cid=cid), headers=headers)
+    assert response.status_code == 403
+
+    response = client.get(TAVERN.format(cid=999999), headers=admin_headers)
+    assert response.status_code == 404
