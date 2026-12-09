@@ -5,6 +5,7 @@ import { useToast } from '@/components/ui/use-toast';
 import { Campaign } from '@/components/CampaignManagement';
 import { tavernService, TavernBundle } from '@/services/tavern';
 import { TavernOverview } from './TavernOverview';
+import { TavernArt } from './TavernArt';
 import { TavernCatalog } from './TavernCatalog';
 import { TavernSettlement } from './TavernSettlement';
 import { TavernLedger } from './TavernLedger';
@@ -67,6 +68,7 @@ export function TavernTab({ campaign, isAdmin }: TavernTabProps) {
                 onSaving={setSaving}
                 onBundle={setBundle}
             />
+            {isAdmin && <TavernArt campaignId={campaign.id} />}
             <TavernCatalog
                 campaign={campaign}
                 bundle={bundle}

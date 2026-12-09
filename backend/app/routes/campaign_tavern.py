@@ -6,6 +6,8 @@ only handle HTTP concerns (parsing, auth, campaign access, status codes).
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import FileResponse
+from loguru import logger
 from sqlalchemy.orm import Session
 
 from ..core.auth import get_current_active_user, require_admin_role
@@ -14,6 +16,7 @@ from ..core.tavern_business_table import business_table_reference_rows
 from ..models.campaign import Campaign
 from ..models.campaign_tavern import (
     TavernAdvanceDaysBody,
+    TavernArtGenerateBody,
     TavernBundleResponse,
     TavernBusinessPreviewBody,
     TavernBusinessPreviewResponse,
@@ -33,7 +36,9 @@ from ..models.campaign_tavern import (
     TavernStateUpdate,
 )
 from ..models.user import User
+from ..services import comfyui
 from ..services.tavern_service import (
+    TAVERN_ART_FOLDER,
     TavernConflictError,
     TavernNotFoundError,
     TavernValidationError,
@@ -43,7 +48,9 @@ from ..services.tavern_service import (
     create_definition,
     create_instance,
     delete_ledger_entry,
+    delete_tavern_art,
     export_catalog,
+    generate_tavern_art,
     get_campaign,
     import_catalog,
     patch_instance,
@@ -51,6 +58,8 @@ from ..services.tavern_service import (
     preview_business_table,
     reset_simulation,
     settle_tenday,
+    tavern_art_exists,
+    tavern_art_path,
     update_definition,
     update_state,
 )
@@ -354,3 +363,61 @@ async def delete_tavern_ledger_entry(
         return delete_ledger_entry(db, campaign_id, entry_id)
     except TavernNotFoundError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+
+
+@router.get("/campaigns/{campaign_id}/tavern/art")
+async def get_tavern_art(
+    campaign_id: int,
+    _user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Serve the campaign's generated tavern art (404 while none exists)."""
+    _load_campaign(db, campaign_id, _user)
+    if not tavern_art_exists(campaign_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No tavern art generated yet",
+        )
+    return FileResponse(tavern_art_path(campaign_id), media_type="image/png")
+
+
+@router.post("/campaigns/{campaign_id}/tavern/art")
+async def generate_tavern_art_route(
+    body: TavernArtGenerateBody,
+    campaign_id: int,
+    _admin: User = Depends(require_admin_role),
+    db: Session = Depends(get_db),
+):
+    """Render tavern banner art with ComfyUI and store it under maps/Taverns."""
+    _load_campaign(db, campaign_id, _admin)
+    if not comfyui.is_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="ComfyUI is not configured (set COMFYUI_BASE_URL)",
+        )
+    try:
+        path = generate_tavern_art(campaign_id, body.prompt)
+    except comfyui.ComfyCancelledError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+    except Exception as e:
+        logger.exception("ComfyUI tavern art generation failed")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail=str(e)
+        ) from e
+    return {"ok": True, "folder": TAVERN_ART_FOLDER, "filename": path.name}
+
+
+@router.delete("/campaigns/{campaign_id}/tavern/art")
+async def delete_tavern_art_route(
+    campaign_id: int,
+    _admin: User = Depends(require_admin_role),
+    db: Session = Depends(get_db),
+):
+    """Delete the campaign's generated tavern art file."""
+    _load_campaign(db, campaign_id, _admin)
+    if not delete_tavern_art(campaign_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No tavern art to delete",
+        )
+    return {"ok": True}

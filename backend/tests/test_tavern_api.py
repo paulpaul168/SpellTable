@@ -7,8 +7,11 @@ phase flips only the tests that correspond to intentional changes.
 from uuid import uuid4
 
 from app.models.campaign_tavern import TavernLedgerEntry
+from app.services.comfyui import ComfyCancelledError
+from app.services.tavern_service import DEFAULT_TAVERN_PROMPT, tavern_art_path
 
 TAVERN = "/campaigns/{cid}/tavern"
+ART = "/campaigns/{cid}/tavern/art"
 
 
 def _campaign_id(client, admin_headers) -> int:
@@ -811,3 +814,145 @@ def test_settle_preview_carries_tenday_markers(client, admin_headers):
     payload = result["ledger_entry"]["payload_json"]
     assert payload["tenday_settlement"] is True
     assert payload["settlement"]["net_change_gp"] == 25
+
+
+def test_tavern_art_get_missing_is_404(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+
+    response = client.get(ART.format(cid=cid), headers=admin_headers)
+
+    assert response.status_code == 404
+
+
+def test_tavern_art_get_requires_campaign_access(client, admin_headers, user_headers):
+    cid = _campaign_id(client, admin_headers)
+    _payload, headers = user_headers
+
+    response = client.get(ART.format(cid=cid), headers=headers)
+
+    assert response.status_code == 403
+
+
+def test_tavern_art_generate_requires_admin(client, admin_headers, user_headers):
+    cid = _campaign_id(client, admin_headers)
+    _payload, headers = user_headers
+
+    response = client.post(ART.format(cid=cid), json={}, headers=headers)
+
+    assert response.status_code == 403
+
+
+def test_tavern_art_generate_without_comfyui_is_503(client, admin_headers, monkeypatch):
+    cid = _campaign_id(client, admin_headers)
+    monkeypatch.setattr("app.services.comfyui.is_configured", lambda: False)
+
+    response = client.post(
+        ART.format(cid=cid), json={"prompt": "x"}, headers=admin_headers
+    )
+
+    assert response.status_code == 503
+
+
+def test_tavern_art_generate_writes_and_serves_png(client, admin_headers, monkeypatch):
+    cid = _campaign_id(client, admin_headers)
+    fake_png = b"\x89PNG\r\n\x1a\nrest"
+    prompts: list[str] = []
+
+    def fake_generate(*, prompt: str, **kwargs: object) -> bytes:
+        prompts.append(prompt)
+        return fake_png
+
+    monkeypatch.setattr("app.services.comfyui.is_configured", lambda: True)
+    monkeypatch.setattr("app.services.comfyui.generate_image", fake_generate)
+
+    response = client.post(
+        ART.format(cid=cid), json={"prompt": "cozy tavern"}, headers=admin_headers
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "ok": True,
+        "folder": "Taverns",
+        "filename": f"campaign-{cid}.png",
+    }
+    assert prompts == ["cozy tavern"]
+
+    art = client.get(ART.format(cid=cid), headers=admin_headers)
+    assert art.status_code == 200
+    assert art.headers["content-type"] == "image/png"
+    assert art.content == fake_png
+
+
+def test_tavern_art_generate_blank_prompt_uses_default(
+    client, admin_headers, monkeypatch
+):
+    cid = _campaign_id(client, admin_headers)
+    captured: dict[str, object] = {}
+
+    def fake_generate(*, prompt: str, **kwargs: object) -> bytes:
+        captured["prompt"] = prompt
+        return b"png"
+
+    monkeypatch.setattr("app.services.comfyui.is_configured", lambda: True)
+    monkeypatch.setattr("app.services.comfyui.generate_image", fake_generate)
+
+    response = client.post(
+        ART.format(cid=cid), json={"prompt": "   "}, headers=admin_headers
+    )
+
+    assert response.status_code == 200
+    assert captured["prompt"] == DEFAULT_TAVERN_PROMPT
+
+
+def test_tavern_art_generate_cancelled_is_409(client, admin_headers, monkeypatch):
+    cid = _campaign_id(client, admin_headers)
+
+    def fake_generate(*, prompt: str, **kwargs: object) -> bytes:
+        raise ComfyCancelledError("Cancelled")
+
+    monkeypatch.setattr("app.services.comfyui.is_configured", lambda: True)
+    monkeypatch.setattr("app.services.comfyui.generate_image", fake_generate)
+
+    response = client.post(ART.format(cid=cid), json={}, headers=admin_headers)
+
+    assert response.status_code == 409
+
+
+def test_tavern_art_generate_failure_is_502(client, admin_headers, monkeypatch):
+    cid = _campaign_id(client, admin_headers)
+
+    def fake_generate(*, prompt: str, **kwargs: object) -> bytes:
+        raise RuntimeError("ComfyUI job failed")
+
+    monkeypatch.setattr("app.services.comfyui.is_configured", lambda: True)
+    monkeypatch.setattr("app.services.comfyui.generate_image", fake_generate)
+
+    response = client.post(ART.format(cid=cid), json={}, headers=admin_headers)
+
+    assert response.status_code == 502
+
+
+def test_tavern_art_delete_missing_is_404(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+
+    response = client.delete(ART.format(cid=cid), headers=admin_headers)
+
+    assert response.status_code == 404
+
+
+def test_tavern_art_delete_removes_file(client, admin_headers, monkeypatch):
+    cid = _campaign_id(client, admin_headers)
+    monkeypatch.setattr("app.services.comfyui.is_configured", lambda: True)
+    monkeypatch.setattr(
+        "app.services.comfyui.generate_image",
+        lambda *, prompt: b"png",
+    )
+    generated = client.post(ART.format(cid=cid), json={}, headers=admin_headers)
+    assert generated.status_code == 200
+
+    response = client.delete(ART.format(cid=cid), headers=admin_headers)
+
+    assert response.status_code == 200
+    assert tavern_art_path(cid).exists() is False
+    missing = client.get(ART.format(cid=cid), headers=admin_headers)
+    assert missing.status_code == 404

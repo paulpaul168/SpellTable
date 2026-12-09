@@ -354,6 +354,14 @@ class TavernLedgerManualBody(BaseModel):
     note: str | None = Field(None, max_length=500)
 
 
+class TavernArtGenerateBody(BaseModel):
+    prompt: str | None = Field(
+        None,
+        max_length=1000,
+        description="Image prompt; empty falls back to the built-in tavern default.",
+    )
+
+
 class TavernBundleResponse(BaseModel):
     state: TavernStateResponse
     definitions: list[TavernOptionDefinitionResponse]

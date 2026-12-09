@@ -3,6 +3,13 @@ import { getApiUrl } from '@/utils/api';
 
 const base = () => getApiUrl();
 
+export const DEFAULT_TAVERN_PROMPT =
+    'top-down fantasy tavern interior battlemap, candlelit common room, wooden beams and tables, stone fireplace, barrels and mugs, painterly dungeon-crawl map style, no text, no labels, no people';
+
+export function tavernArtUrl(campaignId: number, revision = 0): string {
+    return `${base()}/campaigns/${campaignId}/tavern/art?v=${revision}`;
+}
+
 export interface TavernState {
     id: number;
     campaign_id: number;
@@ -113,6 +120,12 @@ export interface TavernSettleResult {
     preview: TavernSettlePreview;
     treasury_gp_after: number | null;
     ledger_entry: TavernLedgerEntry | null;
+}
+
+export interface TavernArtGenerateResult {
+    ok: boolean;
+    folder: string;
+    filename: string;
 }
 
 export interface TavernCatalogFile {
@@ -431,5 +444,26 @@ export const tavernService = {
         });
         if (!res.ok) await fail(res);
         return res.json();
+    },
+
+    async generateArt(
+        campaignId: number,
+        prompt?: string | null
+    ): Promise<TavernArtGenerateResult> {
+        const res = await fetch(`${base()}/campaigns/${campaignId}/tavern/art`, {
+            method: 'POST',
+            headers: headers(),
+            body: JSON.stringify({ prompt: prompt ?? null }),
+        });
+        if (!res.ok) await fail(res);
+        return res.json();
+    },
+
+    async deleteArt(campaignId: number): Promise<void> {
+        const res = await fetch(`${base()}/campaigns/${campaignId}/tavern/art`, {
+            method: 'DELETE',
+            headers: headers(false),
+        });
+        if (!res.ok) await fail(res);
     },
 };

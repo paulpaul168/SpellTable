@@ -9,12 +9,14 @@ raised as exceptions; the routes map them to status codes
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from loguru import logger
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
+from ..core.constants import MAPS_DIR
 from ..core.tavern_business_table import (
     business_table_preview_payload,
     resolve_business_table_with_manual_sum,
@@ -58,6 +60,7 @@ from ..models.campaign_tavern import (
     TavernStateResponse,
     TavernStateUpdate,
 )
+from . import comfyui
 
 _effect_adapter = TypeAdapter(TavernEffect)
 
@@ -719,3 +722,47 @@ def delete_ledger_entry(
     db.delete(entry)
     db.commit()
     return build_bundle(db, campaign_id)
+
+
+DEFAULT_TAVERN_PROMPT = (
+    "top-down fantasy tavern interior battlemap, candlelit common room, "
+    "wooden beams and tables, stone fireplace, barrels and mugs, "
+    "painterly dungeon-crawl map style, no text, no labels, no people"
+)
+
+TAVERN_ART_FOLDER = "Taverns"
+
+
+def tavern_art_path(campaign_id: int) -> Path:
+    """Filesystem path of a campaign's tavern art under the maps library."""
+    return Path(MAPS_DIR) / TAVERN_ART_FOLDER / f"campaign-{campaign_id}.png"
+
+
+def tavern_art_exists(campaign_id: int) -> bool:
+    """Whether tavern art has been generated for this campaign."""
+    return tavern_art_path(campaign_id).is_file()
+
+
+def generate_tavern_art(campaign_id: int, prompt: str | None = None) -> Path:
+    """Render tavern banner art with ComfyUI and store it under MAPS_DIR/Taverns.
+
+    The file lives inside the maps library, so the DM can place it on the
+    gameboard with the existing map picker. ``comfyui`` errors
+    (ComfyCancelledError, RuntimeError, TimeoutError) propagate to the route,
+    which maps them to 409/502.
+    """
+    text = (prompt or "").strip() or DEFAULT_TAVERN_PROMPT
+    data = comfyui.generate_image(prompt=text)
+    path = tavern_art_path(campaign_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return path
+
+
+def delete_tavern_art(campaign_id: int) -> bool:
+    """Remove a campaign's tavern art file; True when one was deleted."""
+    path = tavern_art_path(campaign_id)
+    if path.is_file():
+        path.unlink()
+        return True
+    return False
