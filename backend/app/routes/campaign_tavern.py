@@ -34,6 +34,7 @@ from ..models.campaign_tavern import (
 )
 from ..models.user import User
 from ..services.tavern_service import (
+    TavernConflictError,
     TavernNotFoundError,
     TavernValidationError,
     add_ledger_entry,
@@ -298,6 +299,8 @@ async def settle_tavern_tenday(
     _load_campaign(db, campaign_id, _admin)
     try:
         return settle_tenday(db, campaign_id, body)
+    except TavernConflictError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
     except TavernValidationError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)

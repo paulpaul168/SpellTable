@@ -6,6 +6,8 @@ phase flips only the tests that correspond to intentional changes.
 
 from uuid import uuid4
 
+from app.models.campaign_tavern import TavernLedgerEntry
+
 TAVERN = "/campaigns/{cid}/tavern"
 
 
@@ -660,3 +662,129 @@ def test_zero_cost_purchase_writes_no_ledger_entry(client, admin_headers):
     bundle = response.json()
     assert bundle["state"]["treasury_gp"] == 0
     assert bundle["ledger"] == []
+
+
+def test_second_settlement_in_same_tenday_conflicts(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+    base = TAVERN.format(cid=cid) + "/settle-tenday"
+    body = {"raw_table_gp": 10, "is_profit": True, "apply": True}
+
+    first = client.post(base, json=body, headers=admin_headers)
+    assert first.status_code == 200
+    assert first.json()["treasury_gp_after"] == 50  # 10 * modest profit mult 5
+
+    second = client.post(base, json=body, headers=admin_headers)
+    assert second.status_code == 409
+    assert "already settled" in second.json()["detail"]
+
+    # preview-only settlement stays possible at any time
+    preview = client.post(base, json={**body, "apply": False}, headers=admin_headers)
+    assert preview.status_code == 200
+
+    # force bypasses the conflict
+    forced = client.post(base, json={**body, "force": True}, headers=admin_headers)
+    assert forced.status_code == 200
+    assert forced.json()["treasury_gp_after"] == 100
+
+
+def test_bundle_exposes_tenday_index(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+    assert _bundle(client, admin_headers, cid)["tenday_index"] == 0
+
+    client.post(
+        TAVERN.format(cid=cid) + "/advance-days",
+        json={"days": 25},
+        headers=admin_headers,
+    )
+    assert _bundle(client, admin_headers, cid)["tenday_index"] == 2
+
+
+def test_settlement_allowed_in_next_tenday(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+    base = TAVERN.format(cid=cid) + "/settle-tenday"
+    body = {"raw_table_gp": 10, "is_profit": True, "apply": True}
+
+    assert client.post(base, json=body, headers=admin_headers).status_code == 200
+    assert client.post(base, json=body, headers=admin_headers).status_code == 409
+
+    client.post(
+        TAVERN.format(cid=cid) + "/advance-days",
+        json={"days": 10},
+        headers=admin_headers,
+    )
+
+    response = client.post(base, json=body, headers=admin_headers)
+    assert response.status_code == 200
+    assert response.json()["treasury_gp_after"] == 100
+
+
+def test_manual_ledger_entry_does_not_block_settlement(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+    client.post(
+        TAVERN.format(cid=cid) + "/ledger",
+        json={"settled_day": 0, "net_change_gp": -20, "note": "repairs"},
+        headers=admin_headers,
+    )
+
+    response = client.post(
+        TAVERN.format(cid=cid) + "/settle-tenday",
+        json={"raw_table_gp": 10, "is_profit": True, "apply": True},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    assert response.json()["treasury_gp_after"] == 30  # -20 + 50
+
+
+def test_purchase_entry_does_not_block_settlement(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+    definition_id = _create_definition(client, admin_headers, cid, purchase_cost_gp=50)
+    client.post(
+        TAVERN.format(cid=cid) + "/instances",
+        json={"definition_id": definition_id},
+        headers=admin_headers,
+    )
+
+    response = client.post(
+        TAVERN.format(cid=cid) + "/settle-tenday",
+        json={"raw_table_gp": 10, "is_profit": True, "apply": True},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    assert response.json()["treasury_gp_after"] == 0  # -50 + 50
+
+
+def test_legacy_settlement_entry_blocks_tenday(client, admin_headers, db):
+    cid = _campaign_id(client, admin_headers)
+    # simulate a pre-marker ledger row written by the old code
+    db.add(
+        TavernLedgerEntry(
+            campaign_id=cid,
+            settled_day=0,
+            payload_json={
+                "settlement": {"net_change_gp": 50},
+                "d100_roll": 50,
+                "business_check_total": 50,
+                "active_flags": [],
+            },
+            net_change_gp=50,
+        )
+    )
+    db.commit()
+
+    response = client.post(
+        TAVERN.format(cid=cid) + "/settle-tenday",
+        json={"raw_table_gp": 10, "is_profit": True, "apply": True},
+        headers=admin_headers,
+    )
+    assert response.status_code == 409
+
+
+def test_days_per_tenday_must_be_positive(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+
+    response = client.put(
+        TAVERN.format(cid=cid) + "/state",
+        json={"days_per_tenday": 0},
+        headers=admin_headers,
+    )
+    assert response.status_code == 422

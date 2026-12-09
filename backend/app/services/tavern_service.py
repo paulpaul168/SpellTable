@@ -26,6 +26,7 @@ from ..core.tavern_rules import (
     multipliers_for_condition,
     normalize_condition,
     settle_tenday_net,
+    tenday_index_for_day,
 )
 from ..models.campaign import Campaign
 from ..models.campaign_tavern import (
@@ -66,6 +67,42 @@ class TavernValidationError(ValueError):
 
 class TavernNotFoundError(LookupError):
     """A tavern definition, instance, or ledger entry does not exist."""
+
+
+class TavernConflictError(RuntimeError):
+    """The tenday already has a settlement; ``force`` would override it."""
+
+
+def _tenday_already_settled(
+    db: Session, campaign_id: int, tenday_index: int, days_per_tenday: int
+) -> bool:
+    """True when an applied tenday settlement exists for this tenday.
+
+    Detection is marker-based (no schema change): settlements written by
+    this code carry ``tenday_settlement``; legacy rows fall back to
+    "has a settlement payload and is neither manual nor a purchase".
+    """
+    start_day = tenday_index * days_per_tenday
+    end_day = start_day + days_per_tenday - 1
+    entries = (
+        db.query(TavernLedgerEntry)
+        .filter(
+            TavernLedgerEntry.campaign_id == campaign_id,
+            TavernLedgerEntry.settled_day.between(start_day, end_day),
+        )
+        .all()
+    )
+    for entry in entries:
+        payload = entry.payload_json if isinstance(entry.payload_json, dict) else {}
+        if payload.get("tenday_settlement"):
+            return True
+        if (
+            "settlement" in payload
+            and not payload.get("manual_entry")
+            and not payload.get("purchase")
+        ):
+            return True
+    return False
 
 
 def _validate_effect_json(ej: Any) -> None:
@@ -187,6 +224,7 @@ def build_bundle(db: Session, campaign_id: int) -> TavernBundleResponse:
         instances=[TavernOptionInstanceResponse.model_validate(i) for i in instances],
         active_effects=TavernActiveEffectsSummary(**ae),
         multipliers={"profit": pm, "loss": lm},
+        tenday_index=tenday_index_for_day(state.current_day, state.days_per_tenday),
         ledger=[
             TavernLedgerEntryResponse.model_validate(e) for e in reversed(ledger_rows)
         ],
@@ -521,6 +559,18 @@ def settle_tenday(
     state = get_or_create_state(db, campaign_id)
     ae = active_instance_effects(db, campaign_id)
 
+    tenday_index = tenday_index_for_day(state.current_day, state.days_per_tenday)
+    if (
+        body.apply
+        and not body.force
+        and _tenday_already_settled(
+            db, campaign_id, tenday_index, state.days_per_tenday
+        )
+    ):
+        raise TavernConflictError(
+            f"Tenday {tenday_index} is already settled; pass force=true to settle again"
+        )
+
     check_total = business_check_total(
         body.d100_roll,
         state.valuation,
@@ -570,6 +620,8 @@ def settle_tenday(
         "d100_roll": body.d100_roll,
         "business_check_total": check_total,
         "active_flags": ae["flags"],
+        "tenday_settlement": True,
+        "tenday_index": tenday_index,
     }
     if business_table_detail is not None:
         preview["business_table"] = business_table_detail

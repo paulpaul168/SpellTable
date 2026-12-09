@@ -184,7 +184,7 @@ class TavernStateUpdate(BaseModel):
     condition: str | None = None
     situational_business_bonus: int | None = None
     treasury_gp: int | None = None
-    days_per_tenday: int | None = None
+    days_per_tenday: int | None = Field(None, ge=1)
 
 
 class TavernAdvanceDaysBody(BaseModel):
@@ -255,6 +255,10 @@ class TavernSettleTendayBody(BaseModel):
     is_profit: bool = True
     manual_adjustment_gp: int = 0
     apply: bool = False
+    force: bool = Field(
+        default=False,
+        description="Settle again even when this tenday already has a settlement.",
+    )
     use_business_table: bool = Field(
         default=False,
         description="If True, require d100_roll and effect_dice_sum (manual Nd10 total for the row).",
@@ -356,6 +360,7 @@ class TavernBundleResponse(BaseModel):
     instances: list[TavernOptionInstanceResponse]
     active_effects: TavernActiveEffectsSummary
     multipliers: dict[str, int]
+    tenday_index: int
     ledger: list[TavernLedgerEntryResponse]
 
 
