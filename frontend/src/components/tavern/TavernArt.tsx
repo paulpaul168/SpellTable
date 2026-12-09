@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { Palette, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Progress } from '@/components/ui/progress';
 import { Label } from '@/components/ui/label';
+import { Progress } from '@/components/ui/progress';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
     Dialog,
@@ -14,15 +15,12 @@ import {
 } from '@/components/ui/dialog';
 import { useToast } from '@/components/ui/use-toast';
 import { AuthedImage } from '@/components/AuthedImage';
-import { authService } from '@/services/auth';
-import {
-    DEFAULT_TAVERN_PROMPT,
-    tavernArtUrl,
-    tavernService,
-} from '@/services/tavern';
+import { DEFAULT_TAVERN_PROMPT, tavernService } from '@/services/tavern';
+import { TavernArtState } from './useTavernArt';
 
 interface TavernArtProps {
     campaignId: number;
+    art: TavernArtState;
 }
 
 function formatElapsed(totalSeconds: number): string {
@@ -38,18 +36,15 @@ function generationPhase(progress: number): string {
     return 'Sending prompt to ComfyUI…';
 }
 
-export function TavernArt({ campaignId }: TavernArtProps) {
+export function TavernArt({ campaignId, art }: TavernArtProps) {
     const { toast } = useToast();
-    const [exists, setExists] = useState(false);
-    const [checking, setChecking] = useState(true);
-    const [revision, setRevision] = useState(0);
+    const { exists, setExists, checking, artUrl, bump } = art;
     const [dialogOpen, setDialogOpen] = useState(false);
     const [prompt, setPrompt] = useState(DEFAULT_TAVERN_PROMPT);
     const [busy, setBusy] = useState(false);
     const [genProgress, setGenProgress] = useState(0);
     const [elapsedSec, setElapsedSec] = useState(0);
     const progressTimer = useRef<ReturnType<typeof setInterval> | null>(null);
-    const artUrl = tavernArtUrl(campaignId, revision);
 
     const clearTimers = () => {
         if (progressTimer.current !== null) {
@@ -57,27 +52,6 @@ export function TavernArt({ campaignId }: TavernArtProps) {
             progressTimer.current = null;
         }
     };
-
-    useEffect(() => {
-        let cancelled = false;
-        void (async () => {
-            setChecking(true);
-            try {
-                const res = await fetch(artUrl, {
-                    method: 'HEAD',
-                    headers: { ...authService.getAuthHeader() },
-                });
-                if (!cancelled) setExists(res.ok);
-            } catch {
-                if (!cancelled) setExists(false);
-            } finally {
-                if (!cancelled) setChecking(false);
-            }
-        })();
-        return () => {
-            cancelled = true;
-        };
-    }, [artUrl]);
 
     useEffect(() => {
         return () => {
@@ -103,7 +77,7 @@ export function TavernArt({ campaignId }: TavernArtProps) {
             clearTimers();
             setGenProgress(100);
             setExists(true);
-            setRevision((r) => r + 1);
+            bump();
             toast({
                 title: 'Tavern art generated',
                 description: 'Saved in the maps library under Taverns.',
@@ -123,16 +97,14 @@ export function TavernArt({ campaignId }: TavernArtProps) {
     };
 
     const handleDelete = async () => {
-        if (
-            !window.confirm('Delete the generated tavern art? This cannot be undone.')
-        ) {
+        if (!window.confirm('Delete the generated tavern art? This cannot be undone.')) {
             return;
         }
         try {
             setBusy(true);
             await tavernService.deleteArt(campaignId);
             setExists(false);
-            setRevision((r) => r + 1);
+            bump();
             toast({ title: 'Tavern art deleted', description: 'The generated image was removed.' });
         } catch (e) {
             toast({
@@ -148,7 +120,10 @@ export function TavernArt({ campaignId }: TavernArtProps) {
     return (
         <Card className="bg-white dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700">
             <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between space-y-0">
-                <CardTitle className="text-lg text-zinc-900 dark:text-zinc-100">Tavern art</CardTitle>
+                <CardTitle className="flex items-center gap-2 text-lg text-zinc-900 dark:text-zinc-100">
+                    <Sparkles className="h-4 w-4 text-amber-500" />
+                    Tavern art
+                </CardTitle>
                 {exists && (
                     <div className="flex gap-2">
                         <Button
@@ -181,16 +156,22 @@ export function TavernArt({ campaignId }: TavernArtProps) {
                     <AuthedImage
                         src={artUrl}
                         alt="Tavern banner art"
-                        className="w-full max-h-64 object-cover rounded-md border border-zinc-200 dark:border-zinc-700"
+                        className="w-full max-h-64 object-cover rounded-md border border-amber-200/70 dark:border-amber-900/50 shadow-sm"
                     />
                 ) : (
-                    <Button
-                        onClick={() => setDialogOpen(true)}
-                        disabled={busy}
-                        className="bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900"
-                    >
-                        Generate tavern art
-                    </Button>
+                    <div className="flex flex-col items-center gap-2 rounded-md border border-dashed border-zinc-300 dark:border-zinc-600 py-8 px-4 text-center">
+                        <Palette className="h-8 w-8 text-zinc-400 dark:text-zinc-500" />
+                        <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                            No tavern art yet — generate a banner with ComfyUI.
+                        </p>
+                        <Button
+                            onClick={() => setDialogOpen(true)}
+                            disabled={busy}
+                            className="mt-1 bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900"
+                        >
+                            Generate tavern art
+                        </Button>
+                    </div>
                 )}
             </CardContent>
 

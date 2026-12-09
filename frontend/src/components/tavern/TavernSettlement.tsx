@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Dices } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -191,16 +193,22 @@ export function TavernSettlement({ campaign, isAdmin, saving, onSaving, onBundle
     return (
         <Card className="bg-white dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700">
             <CardHeader>
-                <CardTitle className="text-lg text-zinc-900 dark:text-zinc-100">Tenday settlement</CardTitle>
+                <CardTitle className="flex items-center gap-2 text-lg text-zinc-900 dark:text-zinc-100">
+                    <Dices className="h-4 w-4 text-amber-500" />
+                    Tenday settlement
+                </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
                 {businessTable && (
                     <div className="text-sm text-zinc-600 dark:text-zinc-400 space-y-1">
-                        <p>
-                            <span className="text-zinc-800 dark:text-zinc-200 font-medium">Check:</span>{' '}
-                            {businessTable.formula_de}
-                        </p>
-                        <p className="text-xs text-zinc-500">{businessTable.formula_en}</p>
+                        <div className="rounded-md border border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/20 px-3 py-2">
+                            <p className="font-medium text-amber-800 dark:text-amber-200">
+                                {businessTable.formula_de}
+                            </p>
+                            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                                {businessTable.formula_en}
+                            </p>
+                        </div>
                         <details className="rounded-md border border-zinc-200 dark:border-zinc-600 text-xs mt-2">
                             <summary className="cursor-pointer px-3 py-2 bg-zinc-50 dark:bg-zinc-900/80 text-zinc-800 dark:text-zinc-200 font-medium">
                                 Full results table (reference)
@@ -262,12 +270,12 @@ export function TavernSettlement({ campaign, isAdmin, saving, onSaving, onBundle
                     </p>
                 )}
                 {isAdmin && (
-                    <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
-                        <input
-                            type="checkbox"
+                    <div className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
+                        <Checkbox
+                            id="settle-business-table"
                             checked={useBusinessTable}
-                            onChange={(e) => {
-                                const next = e.target.checked;
+                            onCheckedChange={(checked) => {
+                                const next = checked === true;
                                 setUseBusinessTable(next);
                                 if (!next) {
                                     setRollPreview(null);
@@ -275,8 +283,10 @@ export function TavernSettlement({ campaign, isAdmin, saving, onSaving, onBundle
                                 }
                             }}
                         />
-                        Use business results table (manual d10 sum after lookup)
-                    </label>
+                        <label htmlFor="settle-business-table" className="cursor-pointer">
+                            Use business results table (manual d10 sum after lookup)
+                        </label>
+                    </div>
                 )}
                 <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-3">
                     <div className="space-y-1">
@@ -338,14 +348,16 @@ export function TavernSettlement({ campaign, isAdmin, saving, onSaving, onBundle
                     )}
                     {!useBusinessTable && isAdmin && (
                         <div className="space-y-1 flex items-end">
-                            <label className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
-                                <input
-                                    type="checkbox"
+                            <div className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300 pb-2">
+                                <Checkbox
+                                    id="settle-profit"
                                     checked={settleProfit}
-                                    onChange={(e) => setSettleProfit(e.target.checked)}
+                                    onCheckedChange={(checked) => setSettleProfit(checked === true)}
                                 />
-                                Profit (not loss)
-                            </label>
+                                <label htmlFor="settle-profit" className="cursor-pointer">
+                                    Profit (not loss)
+                                </label>
+                            </div>
                         </div>
                     )}
                 </div>
@@ -443,14 +455,43 @@ export function TavernSettlement({ campaign, isAdmin, saving, onSaving, onBundle
                         <ul className="text-xs space-y-1 text-zinc-600 dark:text-zinc-400">
                             <li>
                                 Business (after condition):{' '}
-                                <strong className="text-zinc-800 dark:text-zinc-200">
+                                <strong
+                                    className={
+                                        settlePreview.settlement.business_component_gp >= 0
+                                            ? 'text-emerald-700 dark:text-emerald-400 tabular-nums'
+                                            : 'text-red-700 dark:text-red-400 tabular-nums'
+                                    }
+                                >
+                                    {settlePreview.settlement.business_component_gp >= 0 ? '+' : ''}
                                     {settlePreview.settlement.business_component_gp} gp
                                 </strong>{' '}
                                 (raw {settlePreview.settlement.raw_table_gp} × condition)
                             </li>
-                            <li>Fixed income +{settlePreview.settlement.fixed_income_gp_per_tenday} gp</li>
-                            <li>Recurring −{settlePreview.settlement.recurring_cost_gp_per_tenday} gp</li>
-                            <li>Manual adj. {settlePreview.settlement.manual_adjustment_gp} gp</li>
+                            <li>
+                                Fixed income{' '}
+                                <strong className="text-emerald-700 dark:text-emerald-400 tabular-nums">
+                                    +{settlePreview.settlement.fixed_income_gp_per_tenday} gp
+                                </strong>
+                            </li>
+                            <li>
+                                Recurring costs{' '}
+                                <strong className="text-red-700 dark:text-red-400 tabular-nums">
+                                    −{settlePreview.settlement.recurring_cost_gp_per_tenday} gp
+                                </strong>
+                            </li>
+                            <li>
+                                Manual adjustment{' '}
+                                <strong
+                                    className={
+                                        settlePreview.settlement.manual_adjustment_gp >= 0
+                                            ? 'text-emerald-700 dark:text-emerald-400 tabular-nums'
+                                            : 'text-red-700 dark:text-red-400 tabular-nums'
+                                    }
+                                >
+                                    {settlePreview.settlement.manual_adjustment_gp >= 0 ? '+' : ''}
+                                    {settlePreview.settlement.manual_adjustment_gp} gp
+                                </strong>
+                            </li>
                         </ul>
                         {settlePreview.business_check_total != null && (
                             <p className="text-xs text-zinc-500">

@@ -1,7 +1,19 @@
 'use client';
 
 import React, { useMemo, useRef, useState } from 'react';
+import {
+    ChevronDown,
+    Coins,
+    Download,
+    Package,
+    Plus,
+    Search,
+    Store,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Separator } from '@/components/ui/separator';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -27,6 +39,16 @@ const EFFECT_EXAMPLE = `[
   {"kind":"valuation_bonus","amount":2},
   {"kind":"fixed_income_gp_per_tenday","amount":15}
 ]`;
+
+function statusBadgeClass(status: string): string {
+    if (status === 'active') {
+        return 'border-transparent bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300';
+    }
+    if (status === 'pending_setup') {
+        return 'border-transparent bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300';
+    }
+    return 'border-transparent bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400';
+}
 
 export function TavernCatalog({ campaign, bundle, isAdmin, saving, onSaving, onBundle }: TavernSectionProps) {
     const { toast } = useToast();
@@ -319,13 +341,13 @@ export function TavernCatalog({ campaign, bundle, isAdmin, saving, onSaving, onB
     return (
         <>
             {isAdmin && (
-                <Card className="bg-white dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700">
-                    <CardHeader>
-                        <CardTitle className="text-lg text-zinc-900 dark:text-zinc-100">
-                            Catalog import / export
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
+                <details className="group rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-4 py-3">
+                    <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium text-zinc-800 dark:text-zinc-200 [&::-webkit-details-marker]:hidden">
+                        <Download className="h-4 w-4 text-amber-500" />
+                        Catalog import / export
+                        <ChevronDown className="ml-auto h-4 w-4 text-zinc-400 transition-transform group-open:rotate-180" />
+                    </summary>
+                    <div className="mt-3 space-y-3">
                         <p className="text-xs text-zinc-500 dark:text-zinc-400">
                             Export current catalog as JSON. Import appends new names or replaces everything
                             (clears purchases). effect_json can be one object or an array of objects.
@@ -372,16 +394,20 @@ export function TavernCatalog({ campaign, bundle, isAdmin, saving, onSaving, onB
                                 Import (replace all)
                             </Button>
                         </div>
-                    </CardContent>
-                </Card>
+                    </div>
+                </details>
             )}
 
             <Card className="bg-white dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700">
                 <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between space-y-0">
-                    <CardTitle className="text-lg text-zinc-900 dark:text-zinc-100">Catalog & purchases</CardTitle>
+                    <CardTitle className="flex items-center gap-2 text-lg text-zinc-900 dark:text-zinc-100">
+                        <Store className="h-4 w-4 text-amber-500" />
+                        Catalog & purchases
+                    </CardTitle>
                     {isAdmin && (
                         <Button size="sm" onClick={openNewDef} className="bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 shrink-0">
-                            + New option
+                            <Plus className="h-4 w-4" />
+                            New option
                         </Button>
                     )}
                 </CardHeader>
@@ -401,16 +427,30 @@ export function TavernCatalog({ campaign, bundle, isAdmin, saving, onSaving, onB
                     <div className="space-y-2">
                         <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:justify-between">
                             <h3 className="text-sm font-medium text-zinc-800 dark:text-zinc-200">Catalog</h3>
-                            <Input
-                                value={catalogFilter}
-                                onChange={(e) => setCatalogFilter(e.target.value)}
-                                placeholder="Search catalog…"
-                                className="sm:max-w-xs border-zinc-200 dark:border-zinc-700 h-9 text-sm"
-                            />
+                            <div className="relative w-full sm:max-w-xs">
+                                <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400 pointer-events-none" />
+                                <Input
+                                    value={catalogFilter}
+                                    onChange={(e) => setCatalogFilter(e.target.value)}
+                                    placeholder="Search catalog…"
+                                    className="pl-8 border-zinc-200 dark:border-zinc-700 h-9 text-sm"
+                                />
+                            </div>
                         </div>
                         <div className="rounded-md border border-zinc-200 dark:border-zinc-600 max-h-52 overflow-y-auto">
                             {bundle.definitions.length === 0 ? (
-                                <p className="text-zinc-500 text-sm p-3">No catalog entries yet.</p>
+                                <div className="flex flex-col items-center gap-2 py-8 px-3 text-center">
+                                    <Package className="h-7 w-7 text-zinc-400 dark:text-zinc-500" />
+                                    <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                                        No catalog entries yet.
+                                    </p>
+                                    {isAdmin && (
+                                        <Button size="sm" variant="outline" onClick={openNewDef}>
+                                            <Plus className="h-4 w-4" />
+                                            Create the first option
+                                        </Button>
+                                    )}
+                                </div>
                             ) : filteredCatalogDefs.length === 0 ? (
                                 <p className="text-zinc-500 text-sm p-3">No matches.</p>
                             ) : (
@@ -420,15 +460,19 @@ export function TavernCatalog({ campaign, bundle, isAdmin, saving, onSaving, onB
                                             {isAdmin ? (
                                                 <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between w-full px-3 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-900/50">
                                                     <div className="min-w-0">
-                                                        <div className="font-medium text-zinc-900 dark:text-zinc-100 truncate">
-                                                            {d.name}
+                                                        <div className="flex items-center gap-2 font-medium text-zinc-900 dark:text-zinc-100">
+                                                            <span className="truncate">{d.name}</span>
                                                             {d.is_archived && (
-                                                                <span className="ml-2 text-xs text-amber-600 dark:text-amber-400 font-normal">
+                                                                <Badge
+                                                                    variant="outline"
+                                                                    className="shrink-0 border-amber-300 dark:border-amber-700 text-amber-600 dark:text-amber-400"
+                                                                >
                                                                     archived
-                                                                </span>
+                                                                </Badge>
                                                             )}
                                                         </div>
-                                                        <div className="text-xs text-zinc-500 tabular-nums">
+                                                        <div className="flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                                                            <Coins className="h-3 w-3 text-amber-600 dark:text-amber-400" />
                                                             {d.purchase_cost_gp} gp · {d.setup_days}d setup
                                                         </div>
                                                     </div>
@@ -449,15 +493,19 @@ export function TavernCatalog({ campaign, bundle, isAdmin, saving, onSaving, onB
                                                     onClick={() => setViewerOptionDetail({ def: d })}
                                                     className="w-full text-left flex flex-col gap-1 px-3 py-2.5 hover:bg-zinc-50 dark:hover:bg-zinc-900/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 dark:focus-visible:ring-zinc-600 rounded-sm"
                                                 >
-                                                    <div className="font-medium text-zinc-900 dark:text-zinc-100">
-                                                        {d.name}
+                                                    <div className="flex items-center gap-2 font-medium text-zinc-900 dark:text-zinc-100">
+                                                        <span className="truncate">{d.name}</span>
                                                         {d.is_archived && (
-                                                            <span className="ml-2 text-xs text-amber-600 dark:text-amber-400 font-normal">
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="shrink-0 border-amber-300 dark:border-amber-700 text-amber-600 dark:text-amber-400"
+                                                            >
                                                                 archived
-                                                            </span>
+                                                            </Badge>
                                                         )}
                                                     </div>
-                                                    <div className="text-xs text-zinc-500 tabular-nums">
+                                                    <div className="flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
+                                                        <Coins className="h-3 w-3 text-amber-600 dark:text-amber-400" />
                                                         {d.purchase_cost_gp} gp · {d.setup_days}d setup
                                                     </div>
                                                     {d.description?.trim() && (
@@ -477,19 +525,29 @@ export function TavernCatalog({ campaign, bundle, isAdmin, saving, onSaving, onB
                         </p>
                     </div>
 
-                    <div className="space-y-2 border-t border-zinc-200 dark:border-zinc-600 pt-4">
+                    <Separator className="bg-zinc-200 dark:bg-zinc-600" />
+
+                    <div className="space-y-2">
                         <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:justify-between">
                             <h3 className="text-sm font-medium text-zinc-800 dark:text-zinc-200">Purchased / upgrades</h3>
-                            <Input
-                                value={purchaseFilter}
-                                onChange={(e) => setPurchaseFilter(e.target.value)}
-                                placeholder="Search purchases…"
-                                className="sm:max-w-xs border-zinc-200 dark:border-zinc-700 h-9 text-sm"
-                            />
+                            <div className="relative w-full sm:max-w-xs">
+                                <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400 pointer-events-none" />
+                                <Input
+                                    value={purchaseFilter}
+                                    onChange={(e) => setPurchaseFilter(e.target.value)}
+                                    placeholder="Search purchases…"
+                                    className="pl-8 border-zinc-200 dark:border-zinc-700 h-9 text-sm"
+                                />
+                            </div>
                         </div>
                         <div className="rounded-md border border-zinc-200 dark:border-zinc-600 max-h-40 overflow-y-auto">
                             {bundle.instances.length === 0 ? (
-                                <p className="text-zinc-500 text-sm p-3">No instances yet.</p>
+                                <div className="flex flex-col items-center gap-2 py-8 px-3 text-center">
+                                    <Package className="h-7 w-7 text-zinc-400 dark:text-zinc-500" />
+                                    <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                                        No purchases yet.
+                                    </p>
+                                </div>
                             ) : filteredInstances.length === 0 ? (
                                 <p className="text-zinc-500 text-sm p-3">No matches.</p>
                             ) : (
@@ -516,10 +574,17 @@ export function TavernCatalog({ campaign, bundle, isAdmin, saving, onSaving, onB
                                                 {isAdmin ? (
                                                     <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between w-full px-3 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-900/50">
                                                         <span className="text-zinc-800 dark:text-zinc-200 min-w-0">
-                                                            <span className="font-medium">{dn}</span>{' '}
-                                                            <span className="text-zinc-500">· {i.status}</span>
+                                                            <span className="flex flex-wrap items-center gap-2">
+                                                                <span className="font-medium">{dn}</span>
+                                                                <Badge
+                                                                    variant="outline"
+                                                                    className={statusBadgeClass(i.status)}
+                                                                >
+                                                                    {i.status.replace('_', ' ')}
+                                                                </Badge>
+                                                            </span>
                                                             {pending && (
-                                                                <span className="block text-xs text-zinc-500">
+                                                                <span className="block text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                                                                     Ready day {i.activates_on_day} (
                                                                     {i.activates_on_day - state.current_day}d left)
                                                                 </span>
@@ -551,11 +616,16 @@ export function TavernCatalog({ campaign, bundle, isAdmin, saving, onSaving, onB
                                                         }}
                                                         className="w-full text-left flex flex-col gap-1 px-3 py-2.5 hover:bg-zinc-50 dark:hover:bg-zinc-900/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 dark:focus-visible:ring-zinc-600 rounded-sm disabled:opacity-50 disabled:cursor-not-allowed"
                                                     >
-                                                        <div>
+                                                        <div className="flex flex-wrap items-center gap-2">
                                                             <span className="font-medium text-zinc-800 dark:text-zinc-200">
                                                                 {dn}
                                                             </span>
-                                                            <span className="text-zinc-500"> · {i.status}</span>
+                                                            <Badge
+                                                                variant="outline"
+                                                                className={statusBadgeClass(i.status)}
+                                                            >
+                                                                {i.status.replace('_', ' ')}
+                                                            </Badge>
                                                         </div>
                                                         {pending && (
                                                             <span className="text-xs text-zinc-500">
@@ -617,7 +687,8 @@ export function TavernCatalog({ campaign, bundle, isAdmin, saving, onSaving, onB
                                         ? viewerOptionDetail.def.description
                                         : 'No description provided.'}
                                 </div>
-                                <p className="text-xs text-zinc-500 dark:text-zinc-400 border-t border-zinc-200 dark:border-zinc-700 pt-3">
+                                <p className="flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400 border-t border-zinc-200 dark:border-zinc-700 pt-3 tabular-nums">
+                                    <Coins className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
                                     {viewerOptionDetail.def.purchase_cost_gp} gp · {viewerOptionDetail.def.setup_days}d
                                     setup
                                 </p>
@@ -660,14 +731,16 @@ export function TavernCatalog({ campaign, bundle, isAdmin, saving, onSaving, onB
                             <Input value={defSort} onChange={(e) => setDefSort(e.target.value)} />
                         </div>
                         {editingDef && (
-                            <label className="flex items-center gap-2 text-sm">
-                                <input
-                                    type="checkbox"
+                            <div className="flex items-center gap-2 text-sm">
+                                <Checkbox
+                                    id="def-archived"
                                     checked={defArchived}
-                                    onChange={(e) => setDefArchived(e.target.checked)}
+                                    onCheckedChange={(checked) => setDefArchived(checked === true)}
                                 />
-                                Archived (hide purchase button)
-                            </label>
+                                <label htmlFor="def-archived" className="cursor-pointer">
+                                    Archived (hide purchase button)
+                                </label>
+                            </div>
                         )}
                         <div className="space-y-1">
                             <Label>effect_json</Label>

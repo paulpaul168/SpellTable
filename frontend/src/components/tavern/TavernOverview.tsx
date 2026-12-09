@@ -1,9 +1,21 @@
 'use client';
 
 import { useState } from 'react';
+import {
+    CalendarDays,
+    Coins,
+    Gem,
+    SlidersHorizontal,
+    Store,
+    TrendingDown,
+    TrendingUp,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { Progress } from '@/components/ui/progress';
+import { Separator } from '@/components/ui/separator';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
@@ -126,66 +138,122 @@ export function TavernOverview({ campaign, bundle, isAdmin, saving, onSaving, on
         <div className="grid gap-4 md:grid-cols-2">
             <Card className="bg-white dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700">
                 <CardHeader>
-                    <CardTitle className="text-lg text-zinc-900 dark:text-zinc-100">Overview</CardTitle>
+                    <CardTitle className="flex items-center gap-2 text-lg text-zinc-900 dark:text-zinc-100">
+                        <Coins className="h-4 w-4 text-amber-500" />
+                        Overview
+                    </CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-2 text-sm text-zinc-700 dark:text-zinc-300">
-                    <p>
-                        <span className="text-zinc-500 dark:text-zinc-400">Campaign day:</span>{' '}
-                        <strong>{state.current_day}</strong>
-                    </p>
-                    <p>
-                        <span className="text-zinc-500 dark:text-zinc-400">Tenday:</span> #{tendayIndex},{' '}
-                        day {dayInTenday} of {dpt}
-                    </p>
-                    <p>
-                        <span className="text-zinc-500 dark:text-zinc-400">Valuation (base):</span>{' '}
-                        {state.valuation}
-                        {vBonus !== 0 && (
-                            <span className="text-zinc-500">
-                                {' '}
-                                + active upgrades: +{vBonus} → effective{' '}
-                                <strong>{state.valuation + vBonus}</strong>
-                            </span>
-                        )}
-                    </p>
-                    <p>
-                        <span className="text-zinc-500 dark:text-zinc-400">Condition:</span>{' '}
-                        {state.condition} — profit ×{multipliers.profit}, loss ×{multipliers.loss}
-                    </p>
-                    <p>
-                        <span className="text-zinc-500 dark:text-zinc-400">Situational bonus:</span>{' '}
-                        +{state.situational_business_bonus} (e.g. Cobbled Street)
-                    </p>
-                    <p>
-                        <span className="text-zinc-500 dark:text-zinc-400">Treasury:</span>{' '}
-                        <strong>{state.treasury_gp} gp</strong>
-                    </p>
-                    <p>
-                        <span className="text-zinc-500 dark:text-zinc-400">Active effects:</span> fixed +
-                        {active_effects.fixed_income_gp_per_tenday} gp/tenday, recurring −
-                        {active_effects.recurring_cost_gp_per_tenday} gp/tenday, valuation +
-                        {vBonus}, roll +{active_effects.business_roll_bonus}
-                    </p>
-                    {active_effects.flags.length > 0 && (
+                <CardContent className="space-y-4">
+                    <div className="grid grid-cols-2 gap-3">
+                        <div className="rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/20 p-3">
+                            <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                                <Coins className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                                Treasury
+                            </div>
+                            <div className="mt-1 text-2xl font-bold tabular-nums text-amber-700 dark:text-amber-300">
+                                {state.treasury_gp}
+                                <span className="ml-1 text-sm font-medium text-amber-600/80 dark:text-amber-400/80">
+                                    gp
+                                </span>
+                            </div>
+                        </div>
+                        <div className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50/60 dark:bg-zinc-900/40 p-3">
+                            <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                                <CalendarDays className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                                Tenday #{tendayIndex}
+                            </div>
+                            <div className="mt-1 text-2xl font-bold tabular-nums text-zinc-900 dark:text-zinc-100">
+                                Day {dayInTenday}
+                                <span className="ml-1 text-sm font-medium text-zinc-500">/ {dpt}</span>
+                            </div>
+                            <Progress
+                                value={((dayInTenday - 1) / dpt) * 100}
+                                className="mt-2 h-1.5 [&>div]:bg-amber-500"
+                            />
+                        </div>
+                        <div className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50/60 dark:bg-zinc-900/40 p-3">
+                            <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                                <Gem className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                                Valuation
+                            </div>
+                            <div className="mt-1 text-2xl font-bold tabular-nums text-zinc-900 dark:text-zinc-100">
+                                {state.valuation + vBonus}
+                                {vBonus !== 0 && (
+                                    <span className="ml-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                                        +{vBonus} upgrades
+                                    </span>
+                                )}
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                                base {state.valuation} · campaign day {state.current_day}
+                            </div>
+                        </div>
+                        <div className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50/60 dark:bg-zinc-900/40 p-3">
+                            <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                                <Store className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                                Condition
+                            </div>
+                            <div className="mt-1.5">
+                                <Badge
+                                    variant="outline"
+                                    className="capitalize border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300"
+                                >
+                                    {state.condition}
+                                </Badge>
+                            </div>
+                            <div className="mt-1.5 flex items-center gap-2.5 text-[11px] font-medium tabular-nums">
+                                <span className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400">
+                                    <TrendingUp className="h-3 w-3" />×{multipliers.profit} profit
+                                </span>
+                                <span className="inline-flex items-center gap-0.5 text-red-600 dark:text-red-400">
+                                    <TrendingDown className="h-3 w-3" />×{multipliers.loss} loss
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                    <div className="space-y-1 text-sm text-zinc-700 dark:text-zinc-300">
                         <p>
-                            <span className="text-zinc-500 dark:text-zinc-400">Flags:</span>{' '}
-                            {active_effects.flags.join(', ')}
+                            <span className="text-zinc-500 dark:text-zinc-400">Situational bonus:</span>{' '}
+                            +{state.situational_business_bonus} (e.g. Cobbled Street)
                         </p>
-                    )}
-                    <p className="text-xs text-zinc-500 dark:text-zinc-500 pt-2 border-t border-zinc-200 dark:border-zinc-600">
-                        Business check (if you roll d100): d100 + valuation ({state.valuation}
-                        {vBonus ? ` + ${vBonus} from upgrades` : ''}) + situational (
-                        {state.situational_business_bonus}) + roll bonuses (
-                        {active_effects.business_roll_bonus}) = d100 + {staticCheckBonus}
-                    </p>
+                        <p>
+                            <span className="text-zinc-500 dark:text-zinc-400">Active effects:</span> fixed +
+                            {active_effects.fixed_income_gp_per_tenday} gp/tenday, recurring −
+                            {active_effects.recurring_cost_gp_per_tenday} gp/tenday, valuation +
+                            {vBonus}, roll +{active_effects.business_roll_bonus}
+                        </p>
+                        {active_effects.flags.length > 0 && (
+                            <p>
+                                <span className="text-zinc-500 dark:text-zinc-400">Flags:</span>{' '}
+                                {active_effects.flags.join(', ')}
+                            </p>
+                        )}
+                    </div>
+                    <div className="rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/50 p-3">
+                        <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                            Business check (if you roll d100)
+                        </p>
+                        <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">
+                            d100 + valuation ({state.valuation}
+                            {vBonus ? ` + ${vBonus} from upgrades` : ''}) + situational (
+                            {state.situational_business_bonus}) + roll bonuses (
+                            {active_effects.business_roll_bonus}) ={' '}
+                            <strong className="tabular-nums text-zinc-900 dark:text-zinc-100">
+                                d100 + {staticCheckBonus}
+                            </strong>
+                        </p>
+                    </div>
                 </CardContent>
             </Card>
 
             {isAdmin && (
                 <Card className="bg-white dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700">
-                    <CardHeader>
-                        <CardTitle className="text-lg text-zinc-900 dark:text-zinc-100">DM controls</CardTitle>
-                    </CardHeader>
+                <CardHeader>
+                    <CardTitle className="flex items-center gap-2 text-lg text-zinc-900 dark:text-zinc-100">
+                        <SlidersHorizontal className="h-4 w-4 text-amber-500" />
+                        DM controls
+                    </CardTitle>
+                </CardHeader>
                     <CardContent className="space-y-4">
                         <div className="grid grid-cols-2 gap-3">
                             <div className="space-y-1">
@@ -261,7 +329,8 @@ export function TavernOverview({ campaign, bundle, isAdmin, saving, onSaving, on
                                 Reset simulation
                             </Button>
                         </div>
-                        <div className="flex flex-wrap items-end gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-600">
+                        <Separator className="bg-zinc-200 dark:bg-zinc-600" />
+                        <div className="flex flex-wrap items-end gap-2">
                             <div className="space-y-1">
                                 <Label>Advance days</Label>
                                 <Input
