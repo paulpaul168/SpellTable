@@ -1,5 +1,9 @@
 """
 Authentication routes for user login, registration, and management.
+
+User logic lives in ``app/services/user_service.py``; these endpoints
+only handle HTTP concerns (parsing, token creation, auth dependencies,
+status codes).
 """
 
 from datetime import timedelta
@@ -11,9 +15,7 @@ from ..core.auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
     create_access_token,
     get_current_active_user,
-    get_password_hash,
     require_admin_role,
-    verify_password,
 )
 from ..core.database import get_db
 from ..models.user import (
@@ -24,6 +26,18 @@ from ..models.user import (
     UserRole,
     UserUpdate,
 )
+from ..services.user_service import (
+    LoginError,
+    UserNotFoundError,
+    UserValidationError,
+    authenticate,
+    delete_user,
+    get_user,
+    list_users,
+    register_user,
+    set_admin_state,
+    update_user,
+)
 
 router = APIRouter()
 
@@ -31,20 +45,22 @@ router = APIRouter()
 @router.post("/login", response_model=Token)
 async def login(user_credentials: dict, db: Session = Depends(get_db)):
     """Login endpoint."""
-    user = db.query(User).filter(User.username == user_credentials["username"]).first()
-    if not user or not verify_password(
-        user_credentials["password"], user.hashed_password
-    ):
+    try:
+        user = authenticate(
+            db,
+            user_credentials.get("username", ""),
+            user_credentials.get("password", ""),
+        )
+    except LoginError as e:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect username or password",
+            detail=str(e),
             headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    if not user.is_active:
+        ) from e
+    except UserValidationError as e:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Inactive user"
-        )
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)
+        ) from e
 
     access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     access_token = create_access_token(
@@ -61,32 +77,12 @@ async def login(user_credentials: dict, db: Session = Depends(get_db)):
 @router.post("/register", response_model=UserResponse)
 async def register(user: UserCreate, db: Session = Depends(get_db)):
     """Register a new user (admin only)."""
-    # Check if username already exists
-    db_user = db.query(User).filter(User.username == user.username).first()
-    if db_user:
+    try:
+        db_user = register_user(db, user)
+    except UserValidationError as e:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Username already registered",
-        )
-
-    # Check if email already exists
-    db_user = db.query(User).filter(User.email == user.email).first()
-    if db_user:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Email already registered"
-        )
-
-    # Create new user
-    hashed_password = get_password_hash(user.password)
-    db_user = User(
-        username=user.username,
-        email=user.email,
-        hashed_password=hashed_password,
-        role=user.role,
-    )
-    db.add(db_user)
-    db.commit()
-    db.refresh(db_user)
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)
+        ) from e
 
     return UserResponse.from_orm(db_user)
 
@@ -96,18 +92,17 @@ async def get_users(
     _current_user: User = Depends(require_admin_role), db: Session = Depends(get_db)
 ):
     """Get all users (admin only)."""
-    users = db.query(User).all()
-    return [UserResponse.from_orm(user) for user in users]
+    return [UserResponse.from_orm(user) for user in list_users(db)]
 
 
 @router.get("/users/{user_id}", response_model=UserResponse)
-async def get_user(
+async def get_user_route(
     user_id: int,
     _current_user: User = Depends(require_admin_role),
     db: Session = Depends(get_db),
 ):
     """Get a specific user (admin only)."""
-    user = db.query(User).filter(User.id == user_id).first()
+    user = get_user(db, user_id)
     if not user:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
@@ -116,81 +111,41 @@ async def get_user(
 
 
 @router.put("/users/{user_id}", response_model=UserResponse)
-async def update_user(
+async def update_user_route(
     user_id: int,
     user_update: UserUpdate,
     _current_user: User = Depends(require_admin_role),
     db: Session = Depends(get_db),
 ):
     """Update a user (admin only)."""
-    db_user = db.query(User).filter(User.id == user_id).first()
-    if not db_user:
+    try:
+        db_user = update_user(db, user_id, user_update)
+    except UserNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+    except UserValidationError as e:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
-        )
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)
+        ) from e
 
-    # Update fields if provided
-    if user_update.username is not None:
-        # Check if new username already exists
-        existing_user = (
-            db.query(User)
-            .filter(User.username == user_update.username, User.id != user_id)
-            .first()
-        )
-        if existing_user:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Username already exists",
-            )
-        db_user.username = user_update.username
-
-    if user_update.email is not None:
-        # Check if new email already exists
-        existing_user = (
-            db.query(User)
-            .filter(User.email == user_update.email, User.id != user_id)
-            .first()
-        )
-        if existing_user:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST, detail="Email already exists"
-            )
-        db_user.email = user_update.email
-
-    if user_update.password is not None:
-        db_user.hashed_password = get_password_hash(user_update.password)
-
-    if user_update.role is not None:
-        db_user.role = user_update.role
-
-    if user_update.is_active is not None:
-        db_user.is_active = user_update.is_active
-
-    db.commit()
-    db.refresh(db_user)
     return UserResponse.from_orm(db_user)
 
 
 @router.delete("/users/{user_id}")
-async def delete_user(
+async def delete_user_route(
     user_id: int,
     current_user: User = Depends(require_admin_role),
     db: Session = Depends(get_db),
 ):
     """Delete a user (admin only)."""
-    if current_user.id == user_id:
+    try:
+        delete_user(db, user_id, current_user.id)
+    except UserValidationError as e:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot delete yourself"
-        )
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)
+        ) from e
+    except UserNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
 
-    db_user = db.query(User).filter(User.id == user_id).first()
-    if not db_user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
-        )
-
-    db.delete(db_user)
-    db.commit()
     return {"message": "User deleted successfully"}
 
 
@@ -213,9 +168,7 @@ async def update_admin_state(
             detail="Only admins can update admin state",
         )
 
-    current_user.admin_state = admin_state
-    db.commit()
-    db.refresh(current_user)
+    set_admin_state(db, current_user, admin_state)
 
     return {"message": "Admin state updated successfully"}
 

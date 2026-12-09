@@ -94,6 +94,12 @@ disable_error_code = ["arg-type", "assignment", "dict-item", "return-value"]
 module = "app.services.campaign_image_service"
 disable_error_code = ["arg-type", "assignment", "dict-item", "return-value"]
 
+# User service touches legacy Column-style ORM attributes (same rationale as
+# campaign_service).
+[[tool.mypy.overrides]]
+module = "app.services.user_service"
+disable_error_code = ["arg-type", "assignment", "dict-item", "return-value"]
+
 [tool.ruff]
 target-version = "py311"
 line-length = 88
