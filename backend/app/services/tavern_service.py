@@ -187,9 +187,12 @@ def active_instance_effects(db: Session, campaign_id: int) -> dict[str, Any]:
     return aggregate_effects(effects)
 
 
-def build_bundle(db: Session, campaign_id: int) -> TavernBundleResponse:
+def build_bundle(
+    db: Session, campaign_id: int, state: CampaignTavernState | None = None
+) -> TavernBundleResponse:
     """Full tavern snapshot: state, definitions, instances, effects, ledger."""
-    state = get_or_create_state(db, campaign_id)
+    if state is None:
+        state = get_or_create_state(db, campaign_id)
     definitions = (
         db.query(TavernOptionDefinition)
         .filter(TavernOptionDefinition.campaign_id == campaign_id)
@@ -205,7 +208,13 @@ def build_bundle(db: Session, campaign_id: int) -> TavernBundleResponse:
         .order_by(TavernOptionInstance.id.desc())
         .all()
     )
-    ae = active_instance_effects(db, campaign_id)
+    effect_by_id = {d.id: d.effect_json for d in definitions}
+    effects: list[Any] = [
+        effect_by_id.get(i.definition_id)
+        for i in instances
+        if i.status == TavernInstanceStatus.ACTIVE
+    ]
+    ae = aggregate_effects(effects)
     pm, lm = multipliers_for_condition(state.condition)
     ledger_rows = (
         db.query(TavernLedgerEntry)
@@ -293,7 +302,7 @@ def import_catalog(
     db: Session, campaign_id: int, body: TavernCatalogImportBody
 ) -> TavernCatalogImportResult:
     """Import catalog entries (append skips existing names; replace_all wipes)."""
-    get_or_create_state(db, campaign_id)
+    state = get_or_create_state(db, campaign_id)
 
     def normalize_effect(
         ej: dict[str, Any] | list[Any] | None,
@@ -364,7 +373,7 @@ def import_catalog(
         skipped,
     )
     return TavernCatalogImportResult(
-        bundle=build_bundle(db, campaign_id),
+        bundle=build_bundle(db, campaign_id, state=state),
         added=added,
         skipped=skipped,
     )
@@ -386,9 +395,8 @@ def update_state(
     for key, val in data.items():
         setattr(state, key, val)
     db.commit()
-    db.refresh(state)
     promote_instances(db, campaign_id, state.current_day)
-    return build_bundle(db, campaign_id)
+    return build_bundle(db, campaign_id, state=state)
 
 
 def reset_simulation(db: Session, campaign_id: int) -> TavernBundleResponse:
@@ -410,8 +418,7 @@ def reset_simulation(db: Session, campaign_id: int) -> TavernBundleResponse:
         TavernLedgerEntry.campaign_id == campaign_id
     ).delete()
     db.commit()
-    db.refresh(state)
-    return build_bundle(db, campaign_id)
+    return build_bundle(db, campaign_id, state=state)
 
 
 def advance_days(db: Session, campaign_id: int, days: int) -> TavernBundleResponse:
@@ -420,7 +427,7 @@ def advance_days(db: Session, campaign_id: int, days: int) -> TavernBundleRespon
     state.current_day += days
     db.commit()
     promote_instances(db, campaign_id, state.current_day)
-    return build_bundle(db, campaign_id)
+    return build_bundle(db, campaign_id, state=state)
 
 
 def create_definition(
@@ -428,7 +435,7 @@ def create_definition(
 ) -> TavernBundleResponse:
     """Add a new option definition to the campaign catalog."""
     _validate_effect_json(body.effect_json)
-    get_or_create_state(db, campaign_id)
+    state = get_or_create_state(db, campaign_id)
     row = TavernOptionDefinition(
         campaign_id=campaign_id,
         name=body.name.strip(),
@@ -440,7 +447,7 @@ def create_definition(
     )
     db.add(row)
     db.commit()
-    return build_bundle(db, campaign_id)
+    return build_bundle(db, campaign_id, state=state)
 
 
 def update_definition(
@@ -525,7 +532,7 @@ def create_instance(
 
     db.commit()
     promote_instances(db, campaign_id, state.current_day)
-    return build_bundle(db, campaign_id)
+    return build_bundle(db, campaign_id, state=state)
 
 
 def patch_instance(
@@ -627,25 +634,16 @@ def settle_tenday(
     treasury_after: int | None = None
     if body.apply:
         state.treasury_gp += settlement["net_change_gp"]
-        db.add(
-            TavernLedgerEntry(
-                campaign_id=campaign_id,
-                settled_day=state.current_day,
-                payload_json=preview,
-                net_change_gp=settlement["net_change_gp"],
-            )
+        entry = TavernLedgerEntry(
+            campaign_id=campaign_id,
+            settled_day=state.current_day,
+            payload_json=preview,
+            net_change_gp=settlement["net_change_gp"],
         )
+        db.add(entry)
         db.commit()
-        db.refresh(state)
         treasury_after = state.treasury_gp
-        le = (
-            db.query(TavernLedgerEntry)
-            .filter(TavernLedgerEntry.campaign_id == campaign_id)
-            .order_by(TavernLedgerEntry.id.desc())
-            .first()
-        )
-        if le:
-            ledger_entry = TavernLedgerEntryResponse.model_validate(le)
+        ledger_entry = TavernLedgerEntryResponse.model_validate(entry)
     return TavernSettleTendayResult(
         preview=TavernSettlePreview.model_validate(preview),
         treasury_gp_after=treasury_after,
@@ -673,7 +671,7 @@ def add_ledger_entry(
         )
     )
     db.commit()
-    return build_bundle(db, campaign_id)
+    return build_bundle(db, campaign_id, state=state)
 
 
 def patch_ledger_entry(
@@ -700,7 +698,7 @@ def patch_ledger_entry(
     if body.payload_json is not None:
         entry.payload_json = body.payload_json
     db.commit()
-    return build_bundle(db, campaign_id)
+    return build_bundle(db, campaign_id, state=state)
 
 
 def delete_ledger_entry(
@@ -721,7 +719,7 @@ def delete_ledger_entry(
     state.treasury_gp -= entry.net_change_gp
     db.delete(entry)
     db.commit()
-    return build_bundle(db, campaign_id)
+    return build_bundle(db, campaign_id, state=state)
 
 
 DEFAULT_TAVERN_PROMPT = (
