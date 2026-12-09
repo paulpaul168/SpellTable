@@ -28,6 +28,7 @@ from ..services.campaign_note_service import (
     list_notes,
     update_note,
 )
+from ..services.campaign_service import user_has_campaign_access
 
 router = APIRouter()
 
@@ -39,7 +40,7 @@ def _load_campaign(db: Session, campaign_id: int, user: User) -> Campaign:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
         )
-    if user.role != "admin" and user not in campaign.users:
+    if not user_has_campaign_access(db, campaign_id, user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied to this campaign",

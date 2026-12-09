@@ -42,8 +42,12 @@ def _get_note(db: Session, campaign_id: int, note_id: int) -> CampaignNote | Non
     )
 
 
-def _to_response(db: Session, note: CampaignNote) -> CampaignNoteResponse:
-    author = db.query(User).filter(User.id == note.author_id).first()
+def _to_response(
+    db: Session, note: CampaignNote, author_name: str | None = None
+) -> CampaignNoteResponse:
+    if author_name is None:
+        author = db.query(User).filter(User.id == note.author_id).first()
+        author_name = author.username if author else "Unknown"
     return CampaignNoteResponse(
         id=note.id,
         campaign_id=note.campaign_id,
@@ -52,7 +56,7 @@ def _to_response(db: Session, note: CampaignNote) -> CampaignNoteResponse:
         content=note.content,
         created_at=note.created_at,
         updated_at=note.updated_at,
-        author_name=author.username if author else "Unknown",
+        author_name=author_name,
     )
 
 
@@ -81,7 +85,14 @@ def list_notes(db: Session, campaign_id: int) -> list[CampaignNoteResponse]:
         .order_by(CampaignNote.created_at.desc())
         .all()
     )
-    return [_to_response(db, note) for note in notes]
+    author_ids = {note.author_id for note in notes}
+    names: dict[int, str] = {}
+    if author_ids:
+        authors = db.query(User).filter(User.id.in_(author_ids)).all()
+        names = {author.id: author.username for author in authors}
+    return [
+        _to_response(db, note, names.get(note.author_id, "Unknown")) for note in notes
+    ]
 
 
 def get_note(db: Session, campaign_id: int, note_id: int) -> CampaignNoteResponse:

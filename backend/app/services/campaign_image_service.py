@@ -59,9 +59,14 @@ def _get_image(db: Session, campaign_id: int, image_id: int) -> CampaignImage | 
 
 
 def _to_response(
-    db: Session, campaign_id: int, image: CampaignImage
+    db: Session,
+    campaign_id: int,
+    image: CampaignImage,
+    uploader_name: str | None = None,
 ) -> CampaignImageResponse:
-    uploader = db.query(User).filter(User.id == image.uploaded_by).first()
+    if uploader_name is None:
+        uploader = db.query(User).filter(User.id == image.uploaded_by).first()
+        uploader_name = uploader.username if uploader else "Unknown"
     return CampaignImageResponse(
         id=image.id,
         campaign_id=image.campaign_id,
@@ -73,7 +78,7 @@ def _to_response(
         mime_type=image.mime_type,
         description=image.description,
         created_at=image.created_at,
-        uploader_name=uploader.username if uploader else "Unknown",
+        uploader_name=uploader_name,
         url=f"/campaigns/{campaign_id}/images/{image.id}/file",
     )
 
@@ -135,7 +140,15 @@ def list_images(db: Session, campaign_id: int) -> list[CampaignImageResponse]:
         .order_by(CampaignImage.created_at.desc())
         .all()
     )
-    return [_to_response(db, campaign_id, image) for image in images]
+    uploader_ids = {image.uploaded_by for image in images}
+    names: dict[int, str] = {}
+    if uploader_ids:
+        uploaders = db.query(User).filter(User.id.in_(uploader_ids)).all()
+        names = {uploader.id: uploader.username for uploader in uploaders}
+    return [
+        _to_response(db, campaign_id, image, names.get(image.uploaded_by, "Unknown"))
+        for image in images
+    ]
 
 
 def get_image_file(

@@ -9,7 +9,7 @@ raised as exceptions; the routes map them to status codes
 
 from __future__ import annotations
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..models.campaign import (
     Campaign,
@@ -31,6 +31,18 @@ class CampaignNotFoundError(LookupError):
 def get_campaign(db: Session, campaign_id: int) -> Campaign | None:
     """Return the campaign row, or None when it does not exist."""
     return db.query(Campaign).filter(Campaign.id == campaign_id).first()
+
+
+def user_has_campaign_access(db: Session, campaign_id: int, user: User) -> bool:
+    """Admins always pass; membership is checked with a single EXISTS query."""
+    if user.role == "admin":
+        return True
+    return (
+        db.query(Campaign.id)
+        .filter(Campaign.id == campaign_id, Campaign.users.any(id=user.id))
+        .first()
+        is not None
+    )
 
 
 def to_response(campaign: Campaign) -> CampaignResponse:
@@ -74,8 +86,10 @@ def create_campaign(
 
 def list_campaigns(db: Session, user: User) -> list[CampaignResponse]:
     """Admins see all campaigns; regular users only their assigned ones."""
-    campaigns = db.query(Campaign).all() if user.role == "admin" else user.campaigns
-    return [to_response(campaign) for campaign in campaigns]
+    query = db.query(Campaign).options(selectinload(Campaign.users))
+    if user.role != "admin":
+        query = query.filter(Campaign.users.any(id=user.id))
+    return [to_response(campaign) for campaign in query.all()]
 
 
 def update_campaign(
