@@ -31,7 +31,6 @@ Entry point that:
 - `database.py` — SQLAlchemy engine / session
 - `auth.py` — JWT auth and password hashing
 - `logging.py` — loguru setup
-- `connection_manager.py` — live client connection tracking
 
 ### 3. API routes (`app/routes/`)
 
@@ -85,7 +84,7 @@ Upgrading from the old layout: run `../scripts/migrate-to-storage.sh` once.
 ## Data flow
 
 1. **HTTP API** — frontend calls REST endpoints; backend reads/writes DB and filesystem; JSON responses returned to the client.
-2. **Real-time** — Socket.IO broadcasts board/scene changes so admin and `/viewer` stay in sync; connection lifecycle is handled in `websocket.py` / `connection_manager.py`.
+2. **Real-time** — WebSockets broadcast board/scene changes so admin and `/viewer` stay in sync; connection lifecycle is handled in `websocket.py`.
 
 ## Technology stack
 

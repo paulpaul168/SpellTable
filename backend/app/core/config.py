@@ -6,7 +6,6 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from loguru import logger
 
-from .connection_manager import ConnectionManager
 from .settings import get_cors_origins
 
 
@@ -29,9 +28,6 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-
-    logger.info("Initializing connection manager")
-    app.state.connection_manager = ConnectionManager()
 
     logger.info("FastAPI application created successfully")
     return app
