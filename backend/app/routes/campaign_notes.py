@@ -1,5 +1,9 @@
 """
 Campaign notes routes for managing diary-style notes.
+
+Note logic lives in ``app/services/campaign_note_service.py``; these
+endpoints only handle HTTP concerns (parsing, auth, campaign access,
+status codes).
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -9,14 +13,38 @@ from ..core.auth import get_current_active_user
 from ..core.database import get_db
 from ..models.campaign import Campaign
 from ..models.campaign_notes import (
-    CampaignNote,
     CampaignNoteCreate,
     CampaignNoteResponse,
     CampaignNoteUpdate,
 )
 from ..models.user import User
+from ..services.campaign_note_service import (
+    NoteNotFoundError,
+    NotePermissionError,
+    create_note,
+    delete_note,
+    get_campaign,
+    get_note,
+    list_notes,
+    update_note,
+)
 
 router = APIRouter()
+
+
+def _load_campaign(db: Session, campaign_id: int, user: User) -> Campaign:
+    """Fetch the campaign; 404 when missing, 403 when the user lacks access."""
+    campaign = get_campaign(db, campaign_id)
+    if not campaign:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+        )
+    if user.role != "admin" and user not in campaign.users:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied to this campaign",
+        )
+    return campaign
 
 
 @router.post("/campaigns/{campaign_id}/notes", response_model=CampaignNoteResponse)
@@ -27,41 +55,8 @@ async def create_campaign_note(
     db: Session = Depends(get_db),
 ):
     """Create a new campaign note."""
-    # Check if user has access to this campaign
-    campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
-    if not campaign:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
-        )
-
-    if current_user.role != "admin" and current_user not in campaign.users:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied to this campaign",
-        )
-
-    # Create new note
-    db_note = CampaignNote(
-        campaign_id=campaign_id,
-        author_id=current_user.id,
-        title=note.title,
-        content=note.content,
-    )
-
-    db.add(db_note)
-    db.commit()
-    db.refresh(db_note)
-
-    return CampaignNoteResponse(
-        id=db_note.id,
-        campaign_id=db_note.campaign_id,
-        author_id=db_note.author_id,
-        title=db_note.title,
-        content=db_note.content,
-        created_at=db_note.created_at,
-        updated_at=db_note.updated_at,
-        author_name=current_user.username,
-    )
+    _load_campaign(db, campaign_id, current_user)
+    return create_note(db, campaign_id, note, current_user)
 
 
 @router.get("/campaigns/{campaign_id}/notes", response_model=list[CampaignNoteResponse])
@@ -71,44 +66,8 @@ async def get_campaign_notes(
     db: Session = Depends(get_db),
 ):
     """Get all notes for a campaign."""
-    # Check if user has access to this campaign
-    campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
-    if not campaign:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
-        )
-
-    if current_user.role != "admin" and current_user not in campaign.users:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied to this campaign",
-        )
-
-    # Get notes with author information
-    notes = (
-        db.query(CampaignNote)
-        .filter(CampaignNote.campaign_id == campaign_id)
-        .order_by(CampaignNote.created_at.desc())
-        .all()
-    )
-
-    result = []
-    for note in notes:
-        author = db.query(User).filter(User.id == note.author_id).first()
-        result.append(
-            CampaignNoteResponse(
-                id=note.id,
-                campaign_id=note.campaign_id,
-                author_id=note.author_id,
-                title=note.title,
-                content=note.content,
-                created_at=note.created_at,
-                updated_at=note.updated_at,
-                author_name=author.username if author else "Unknown",
-            )
-        )
-
-    return result
+    _load_campaign(db, campaign_id, current_user)
+    return list_notes(db, campaign_id)
 
 
 @router.get(
@@ -121,41 +80,11 @@ async def get_campaign_note(
     db: Session = Depends(get_db),
 ):
     """Get a specific campaign note."""
-    # Check if user has access to this campaign
-    campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
-    if not campaign:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
-        )
-
-    if current_user.role != "admin" and current_user not in campaign.users:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied to this campaign",
-        )
-
-    # Get the note
-    note = (
-        db.query(CampaignNote)
-        .filter(CampaignNote.id == note_id, CampaignNote.campaign_id == campaign_id)
-        .first()
-    )
-    if not note:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Note not found"
-        )
-
-    author = db.query(User).filter(User.id == note.author_id).first()
-    return CampaignNoteResponse(
-        id=note.id,
-        campaign_id=note.campaign_id,
-        author_id=note.author_id,
-        title=note.title,
-        content=note.content,
-        created_at=note.created_at,
-        updated_at=note.updated_at,
-        author_name=author.username if author else "Unknown",
-    )
+    _load_campaign(db, campaign_id, current_user)
+    try:
+        return get_note(db, campaign_id, note_id)
+    except NoteNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
 
 
 @router.put(
@@ -169,57 +98,13 @@ async def update_campaign_note(
     db: Session = Depends(get_db),
 ):
     """Update a campaign note (only author or admin can update)."""
-    # Check if user has access to this campaign
-    campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
-    if not campaign:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
-        )
-
-    if current_user.role != "admin" and current_user not in campaign.users:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied to this campaign",
-        )
-
-    # Get the note
-    note = (
-        db.query(CampaignNote)
-        .filter(CampaignNote.id == note_id, CampaignNote.campaign_id == campaign_id)
-        .first()
-    )
-    if not note:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Note not found"
-        )
-
-    # Check if user can edit this note (author or admin)
-    if current_user.role != "admin" and note.author_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the author or admin can edit this note",
-        )
-
-    # Update note fields
-    if note_update.title is not None:
-        note.title = note_update.title
-    if note_update.content is not None:
-        note.content = note_update.content
-
-    db.commit()
-    db.refresh(note)
-
-    author = db.query(User).filter(User.id == note.author_id).first()
-    return CampaignNoteResponse(
-        id=note.id,
-        campaign_id=note.campaign_id,
-        author_id=note.author_id,
-        title=note.title,
-        content=note.content,
-        created_at=note.created_at,
-        updated_at=note.updated_at,
-        author_name=author.username if author else "Unknown",
-    )
+    _load_campaign(db, campaign_id, current_user)
+    try:
+        return update_note(db, campaign_id, note_id, note_update, current_user)
+    except NoteNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+    except NotePermissionError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e)) from e
 
 
 @router.delete("/campaigns/{campaign_id}/notes/{note_id}")
@@ -230,37 +115,11 @@ async def delete_campaign_note(
     db: Session = Depends(get_db),
 ):
     """Delete a campaign note (only author or admin can delete)."""
-    # Check if user has access to this campaign
-    campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
-    if not campaign:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
-        )
-
-    if current_user.role != "admin" and current_user not in campaign.users:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied to this campaign",
-        )
-
-    # Get the note
-    note = (
-        db.query(CampaignNote)
-        .filter(CampaignNote.id == note_id, CampaignNote.campaign_id == campaign_id)
-        .first()
-    )
-    if not note:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Note not found"
-        )
-
-    # Check if user can delete this note (author or admin)
-    if current_user.role != "admin" and note.author_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the author or admin can delete this note",
-        )
-
-    db.delete(note)
-    db.commit()
+    _load_campaign(db, campaign_id, current_user)
+    try:
+        delete_note(db, campaign_id, note_id, current_user)
+    except NoteNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+    except NotePermissionError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e)) from e
     return {"message": "Note deleted successfully"}
