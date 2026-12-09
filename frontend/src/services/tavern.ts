@@ -69,11 +69,48 @@ export interface TavernBundle {
     instances: TavernOptionInstance[];
     active_effects: TavernActiveEffects;
     multipliers: { profit: number; loss: number };
+    tenday_index: number;
     ledger: TavernLedgerEntry[];
 }
 
+export interface TavernSettlementCalc {
+    profit_multiplier: number;
+    loss_multiplier: number;
+    raw_table_gp: number;
+    is_profit: boolean;
+    business_component_gp: number;
+    fixed_income_gp_per_tenday: number;
+    recurring_cost_gp_per_tenday: number;
+    manual_adjustment_gp: number;
+    net_change_gp: number;
+}
+
+export interface TavernBusinessTableCalc {
+    row_id: string;
+    label_de: string;
+    label_en: string;
+    check_total: number;
+    outcome: string;
+    d10_count: number;
+    effect_dice: string;
+    effect_dice_sum_entered: number;
+    raw_table_gp: number;
+    is_profit: boolean;
+    narrative_hint: string | null;
+}
+
+export interface TavernSettlePreview {
+    settlement: TavernSettlementCalc;
+    d100_roll: number | null;
+    business_check_total: number | null;
+    active_flags: string[];
+    tenday_settlement: boolean;
+    tenday_index: number | null;
+    business_table: TavernBusinessTableCalc | null;
+}
+
 export interface TavernSettleResult {
-    preview: Record<string, unknown>;
+    preview: TavernSettlePreview;
     treasury_gp_after: number | null;
     ledger_entry: TavernLedgerEntry | null;
 }
@@ -145,12 +182,25 @@ function headers(json = true): HeadersInit {
     return h;
 }
 
-async function parseError(res: Response): Promise<string> {
+export class TavernApiError extends Error {
+    status: number;
+
+    constructor(status: number, message: string) {
+        super(message);
+        this.name = 'TavernApiError';
+        this.status = status;
+    }
+}
+
+async function fail(res: Response): Promise<never> {
     try {
         const j = await res.json();
-        return typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail ?? j);
-    } catch {
-        return res.statusText;
+        const detail = j.detail ?? j;
+        const message = typeof detail === 'string' ? detail : JSON.stringify(detail);
+        throw new TavernApiError(res.status, message);
+    } catch (e) {
+        if (e instanceof TavernApiError) throw e;
+        throw new TavernApiError(res.status, res.statusText);
     }
 }
 
@@ -159,7 +209,7 @@ export const tavernService = {
         const res = await fetch(`${base()}/campaigns/${campaignId}/tavern`, {
             headers: headers(),
         });
-        if (!res.ok) throw new Error(await parseError(res));
+        if (!res.ok) await fail(res);
         return res.json();
     },
 
@@ -167,7 +217,7 @@ export const tavernService = {
         const res = await fetch(`${base()}/campaigns/${campaignId}/tavern/business-table`, {
             headers: headers(),
         });
-        if (!res.ok) throw new Error(await parseError(res));
+        if (!res.ok) await fail(res);
         return res.json();
     },
 
@@ -177,7 +227,7 @@ export const tavernService = {
             headers: headers(),
             body: JSON.stringify({ d100_roll }),
         });
-        if (!res.ok) throw new Error(await parseError(res));
+        if (!res.ok) await fail(res);
         return res.json();
     },
 
@@ -197,7 +247,7 @@ export const tavernService = {
             headers: headers(),
             body: JSON.stringify(body),
         });
-        if (!res.ok) throw new Error(await parseError(res));
+        if (!res.ok) await fail(res);
         return res.json();
     },
 
@@ -207,7 +257,7 @@ export const tavernService = {
             headers: headers(),
             body: JSON.stringify({}),
         });
-        if (!res.ok) throw new Error(await parseError(res));
+        if (!res.ok) await fail(res);
         return res.json();
     },
 
@@ -217,7 +267,7 @@ export const tavernService = {
             headers: headers(),
             body: JSON.stringify({ days }),
         });
-        if (!res.ok) throw new Error(await parseError(res));
+        if (!res.ok) await fail(res);
         return res.json();
     },
 
@@ -237,7 +287,7 @@ export const tavernService = {
             headers: headers(),
             body: JSON.stringify(body),
         });
-        if (!res.ok) throw new Error(await parseError(res));
+        if (!res.ok) await fail(res);
         return res.json();
     },
 
@@ -262,7 +312,7 @@ export const tavernService = {
                 body: JSON.stringify(body),
             }
         );
-        if (!res.ok) throw new Error(await parseError(res));
+        if (!res.ok) await fail(res);
         return res.json();
     },
 
@@ -272,7 +322,7 @@ export const tavernService = {
             headers: headers(),
             body: JSON.stringify({ definition_id: definitionId }),
         });
-        if (!res.ok) throw new Error(await parseError(res));
+        if (!res.ok) await fail(res);
         return res.json();
     },
 
@@ -285,7 +335,7 @@ export const tavernService = {
                 body: JSON.stringify({ status }),
             }
         );
-        if (!res.ok) throw new Error(await parseError(res));
+        if (!res.ok) await fail(res);
         return res.json();
     },
 
@@ -297,6 +347,7 @@ export const tavernService = {
             is_profit?: boolean;
             manual_adjustment_gp?: number;
             apply: boolean;
+            force?: boolean;
             use_business_table?: boolean;
             effect_dice_sum?: number | null;
         }
@@ -306,7 +357,7 @@ export const tavernService = {
             headers: headers(),
             body: JSON.stringify(body),
         });
-        if (!res.ok) throw new Error(await parseError(res));
+        if (!res.ok) await fail(res);
         return res.json();
     },
 
@@ -318,7 +369,7 @@ export const tavernService = {
         const res = await fetch(`${base()}/campaigns/${campaignId}/tavern/catalog-export${q}`, {
             headers: headers(),
         });
-        if (!res.ok) throw new Error(await parseError(res));
+        if (!res.ok) await fail(res);
         return res.json();
     },
 
@@ -335,7 +386,7 @@ export const tavernService = {
             headers: headers(),
             body: JSON.stringify(payload),
         });
-        if (!res.ok) throw new Error(await parseError(res));
+        if (!res.ok) await fail(res);
         return res.json();
     },
 
@@ -348,7 +399,7 @@ export const tavernService = {
             headers: headers(),
             body: JSON.stringify(body),
         });
-        if (!res.ok) throw new Error(await parseError(res));
+        if (!res.ok) await fail(res);
         return res.json();
     },
 
@@ -369,7 +420,7 @@ export const tavernService = {
                 body: JSON.stringify(body),
             }
         );
-        if (!res.ok) throw new Error(await parseError(res));
+        if (!res.ok) await fail(res);
         return res.json();
     },
 
@@ -378,7 +429,7 @@ export const tavernService = {
             method: 'DELETE',
             headers: headers(false),
         });
-        if (!res.ok) throw new Error(await parseError(res));
+        if (!res.ok) await fail(res);
         return res.json();
     },
 };

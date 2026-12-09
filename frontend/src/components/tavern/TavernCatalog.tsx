@@ -164,6 +164,16 @@ export function TavernCatalog({ campaign, bundle, isAdmin, saving, onSaving, onB
     };
 
     const purchase = async (definitionId: number) => {
+        const def = defById.get(definitionId);
+        const cost = def?.purchase_cost_gp ?? 0;
+        const treasury = bundle.state.treasury_gp;
+        if (
+            !window.confirm(
+                `Buy "${def?.name ?? `#${definitionId}`}" for ${cost} gp? Treasury: ${treasury} gp → ${treasury - cost} gp.`
+            )
+        ) {
+            return;
+        }
         try {
             onSaving(true);
             const b = await tavernService.createInstance(campaign.id, definitionId);

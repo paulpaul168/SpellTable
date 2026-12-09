@@ -6,7 +6,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/components/ui/use-toast';
-import { tavernService, TavernBusinessPreview, TavernBusinessTableResponse } from '@/services/tavern';
+import {
+    tavernService,
+    TavernApiError,
+    TavernBusinessPreview,
+    TavernBusinessTableResponse,
+    TavernSettlePreview,
+    TavernSettleResult,
+} from '@/services/tavern';
 import { TavernSectionProps } from './shared';
 
 export function TavernSettlement({ campaign, isAdmin, saving, onSaving, onBundle }: TavernSectionProps) {
@@ -17,7 +24,7 @@ export function TavernSettlement({ campaign, isAdmin, saving, onSaving, onBundle
     const [settleRaw, setSettleRaw] = useState('');
     const [settleProfit, setSettleProfit] = useState(true);
     const [settleManual, setSettleManual] = useState('0');
-    const [settlePreview, setSettlePreview] = useState<Record<string, unknown> | null>(null);
+    const [settlePreview, setSettlePreview] = useState<TavernSettlePreview | null>(null);
     const [rollPreview, setRollPreview] = useState<TavernBusinessPreview | null>(null);
     const [rollLookupLoading, setRollLookupLoading] = useState(false);
     const [businessTable, setBusinessTable] = useState<TavernBusinessTableResponse | null>(null);
@@ -139,7 +146,26 @@ export function TavernSettlement({ campaign, isAdmin, saving, onSaving, onBundle
         }
         try {
             onSaving(true);
-            const result = await tavernService.settleTenday(campaign.id, payload);
+            let result: TavernSettleResult;
+            try {
+                result = await tavernService.settleTenday(campaign.id, payload);
+            } catch (e) {
+                if (e instanceof TavernApiError && e.status === 409) {
+                    if (
+                        !window.confirm(
+                            'This tenday is already settled. Apply the settlement again anyway?'
+                        )
+                    ) {
+                        return;
+                    }
+                    result = await tavernService.settleTenday(campaign.id, {
+                        ...payload,
+                        force: true,
+                    });
+                } else {
+                    throw e;
+                }
+            }
             setSettlePreview(result.preview);
             if (apply) {
                 const b = await tavernService.getBundle(campaign.id);
@@ -401,59 +427,44 @@ export function TavernSettlement({ campaign, isAdmin, saving, onSaving, onBundle
                 )}
                 {settlePreview && (
                     <div className="rounded-md border border-zinc-200 dark:border-zinc-600 bg-zinc-50 dark:bg-zinc-950/40 p-4 text-sm space-y-2 text-zinc-800 dark:text-zinc-200">
-                        {(() => {
-                            const settlement = settlePreview.settlement as Record<string, unknown> | undefined;
-                            const bt = settlePreview.business_table as Record<string, unknown> | undefined;
-                            if (!settlement) {
-                                return (
-                                    <pre className="text-xs overflow-x-auto">
-                                        {JSON.stringify(settlePreview, null, 2)}
-                                    </pre>
-                                );
-                            }
-                            return (
-                                <>
-                                    <p className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-                                        Net:{' '}
-                                        <span
-                                            className={
-                                                Number(settlement.net_change_gp) >= 0
-                                                    ? 'text-green-700 dark:text-green-400'
-                                                    : 'text-red-700 dark:text-red-400'
-                                            }
-                                        >
-                                            {Number(settlement.net_change_gp) >= 0 ? '+' : ''}
-                                            {String(settlement.net_change_gp)} gp
-                                        </span>
-                                    </p>
-                                    <ul className="text-xs space-y-1 text-zinc-600 dark:text-zinc-400">
-                                        <li>
-                                            Business (after condition):{' '}
-                                            <strong className="text-zinc-800 dark:text-zinc-200">
-                                                {String(settlement.business_component_gp)} gp
-                                            </strong>{' '}
-                                            (raw {String(settlement.raw_table_gp)} × condition)
-                                        </li>
-                                        <li>Fixed income +{String(settlement.fixed_income_gp_per_tenday)} gp</li>
-                                        <li>Recurring −{String(settlement.recurring_cost_gp_per_tenday)} gp</li>
-                                        <li>Manual adj. {String(settlement.manual_adjustment_gp)} gp</li>
-                                    </ul>
-                                    {settlePreview.business_check_total != null && (
-                                        <p className="text-xs text-zinc-500">
-                                            Check total: {String(settlePreview.business_check_total)}
-                                        </p>
-                                    )}
-                                    {bt && (
-                                        <div className="text-xs border-t border-zinc-200 dark:border-zinc-600 pt-2 mt-2 space-y-1">
-                                            <p>
-                                                Table: {String(bt.label_de)} — d10 sum entered:{' '}
-                                                {String(bt.effect_dice_sum_entered ?? '—')}
-                                            </p>
-                                        </div>
-                                    )}
-                                </>
-                            );
-                        })()}
+                        <p className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+                            Net:{' '}
+                            <span
+                                className={
+                                    settlePreview.settlement.net_change_gp >= 0
+                                        ? 'text-green-700 dark:text-green-400'
+                                        : 'text-red-700 dark:text-red-400'
+                                }
+                            >
+                                {settlePreview.settlement.net_change_gp >= 0 ? '+' : ''}
+                                {settlePreview.settlement.net_change_gp} gp
+                            </span>
+                        </p>
+                        <ul className="text-xs space-y-1 text-zinc-600 dark:text-zinc-400">
+                            <li>
+                                Business (after condition):{' '}
+                                <strong className="text-zinc-800 dark:text-zinc-200">
+                                    {settlePreview.settlement.business_component_gp} gp
+                                </strong>{' '}
+                                (raw {settlePreview.settlement.raw_table_gp} × condition)
+                            </li>
+                            <li>Fixed income +{settlePreview.settlement.fixed_income_gp_per_tenday} gp</li>
+                            <li>Recurring −{settlePreview.settlement.recurring_cost_gp_per_tenday} gp</li>
+                            <li>Manual adj. {settlePreview.settlement.manual_adjustment_gp} gp</li>
+                        </ul>
+                        {settlePreview.business_check_total != null && (
+                            <p className="text-xs text-zinc-500">
+                                Check total: {settlePreview.business_check_total}
+                            </p>
+                        )}
+                        {settlePreview.business_table && (
+                            <div className="text-xs border-t border-zinc-200 dark:border-zinc-600 pt-2 mt-2 space-y-1">
+                                <p>
+                                    Table: {settlePreview.business_table.label_de} — d10 sum entered:{' '}
+                                    {settlePreview.business_table.effect_dice_sum_entered}
+                                </p>
+                            </div>
+                        )}
                     </div>
                 )}
             </CardContent>

@@ -181,6 +181,12 @@ export function TavernLedger({ campaign, bundle, isAdmin, saving, onSaving, onBu
                                             {e.net_change_gp >= 0 ? '+' : ''}
                                             {e.net_change_gp} gp
                                         </span>
+                                        {Boolean(e.payload_json?.purchase) && (
+                                            <span className="text-xs text-zinc-500 truncate">purchase</span>
+                                        )}
+                                        {Boolean(e.payload_json?.tenday_settlement) && (
+                                            <span className="text-xs text-zinc-500 truncate">settlement</span>
+                                        )}
                                         {Boolean(e.payload_json?.manual_entry) && (
                                             <span className="text-xs text-zinc-500 truncate">manual</span>
                                         )}
