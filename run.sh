@@ -17,10 +17,26 @@ fi
 # ComfyUI on LAN (DGX Spark) for AI map generate / inpaint
 export COMFYUI_BASE_URL="${COMFYUI_BASE_URL:-http://192.168.1.153:8188}"
 
-# JWT signing key: backend refuses to start without it. For local dev a
-# random per-session key is generated (logins reset on restart).
+# JWT signing key: backend refuses to start without it. Prefer an existing
+# env var, else reuse SECRET_KEY from gitignored .env, else generate one and
+# persist it so local restarts do not invalidate login tokens.
+ENV_FILE="$ROOT_DIR/.env"
+if [ -z "$SECRET_KEY" ] && [ -f "$ENV_FILE" ]; then
+  SECRET_KEY="$(grep -E '^SECRET_KEY=' "$ENV_FILE" | head -n1 | cut -d= -f2- | tr -d '\r' | sed 's/^["'\'']//;s/["'\'']$//')"
+  export SECRET_KEY
+fi
 if [ -z "$SECRET_KEY" ]; then
-  export SECRET_KEY="$(openssl rand -hex 32 2>/dev/null || python3 -c 'import secrets; print(secrets.token_hex(32))')"
+  SECRET_KEY="$(openssl rand -hex 32 2>/dev/null || python3 -c 'import secrets; print(secrets.token_hex(32))')"
+  export SECRET_KEY
+  if [ -f "$ENV_FILE" ] && grep -qE '^SECRET_KEY=' "$ENV_FILE"; then
+    tmp="$(mktemp)"
+    sed "s|^SECRET_KEY=.*|SECRET_KEY=$SECRET_KEY|" "$ENV_FILE" > "$tmp" && mv "$tmp" "$ENV_FILE"
+  elif [ -f "$ENV_FILE" ]; then
+    printf '\nSECRET_KEY=%s\n' "$SECRET_KEY" >> "$ENV_FILE"
+  else
+    printf 'SECRET_KEY=%s\n' "$SECRET_KEY" > "$ENV_FILE"
+  fi
+  echo "Wrote SECRET_KEY to $ENV_FILE (gitignored; stable across restarts)"
 fi
 
 # Start the backend server

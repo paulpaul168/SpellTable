@@ -21,22 +21,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const router = useRouter();
 
     useEffect(() => {
-        // Check if user is already authenticated on mount
+        // Validate stored JWT against the server; localStorage alone is not enough
+        // (e.g. after SECRET_KEY rotation tokens become invalid).
         const checkAuth = async () => {
             try {
-                if (authService.isAuthenticated()) {
-                    const currentUser = authService.getCurrentUser();
-                    if (currentUser) {
-                        setUser(currentUser);
-                    } else {
-                        // Try to refresh user info from server
-                        const userInfo = await authService.getCurrentUserInfo();
-                        setUser(userInfo);
-                    }
+                if (authService.getToken()) {
+                    const userInfo = await authService.getCurrentUserInfo();
+                    setUser(userInfo);
                 }
             } catch (error) {
                 console.error('Auth check failed:', error);
                 authService.logout();
+                setUser(null);
             } finally {
                 setLoading(false);
             }
