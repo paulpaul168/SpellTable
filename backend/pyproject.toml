@@ -75,6 +75,12 @@ disable_error_code = ["arg-type", "assignment", "no-untyped-def"]
 module = "app.services.tavern_service"
 disable_error_code = ["arg-type", "assignment", "dict-item"]
 
+# Map-library code is JSON/dict-heavy (order files, scene refs, sidecars), so
+# plain dict access trips these codes (same rationale as app.routes.*).
+[[tool.mypy.overrides]]
+module = "app.services.map_service"
+disable_error_code = ["arg-type", "assignment", "dict-item"]
+
 [tool.ruff]
 target-version = "py311"
 line-length = 88
