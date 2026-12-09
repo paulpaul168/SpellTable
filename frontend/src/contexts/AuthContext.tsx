@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useCallback, useEffect, useState } from 'react';
+import React, { createContext, useContext, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { authService, User } from '../services/auth';
 
@@ -53,20 +53,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
     }, [router]);
 
-    const logout = () => {
+    const logout = useCallback(() => {
         authService.logout();
         setUser(null);
         router.push('/login');
-    };
+    }, [router]);
 
-    const value: AuthContextType = {
-        user,
-        isAuthenticated: !!user,
-        isAdmin: user?.role === 'admin',
-        login,
-        logout,
-        loading,
-    };
+    const value = useMemo<AuthContextType>(
+        () => ({
+            user,
+            isAuthenticated: !!user,
+            isAdmin: user?.role === 'admin',
+            login,
+            logout,
+            loading,
+        }),
+        [user, login, logout, loading]
+    );
 
     return (
         <AuthContext.Provider value={value}>

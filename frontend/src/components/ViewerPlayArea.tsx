@@ -15,6 +15,10 @@ import { computeTurnMovementTrail, getLiveMovementPreviewPoint } from '@/utils/t
 import { mapKeyOf } from '@/utils/mapUrls';
 import { mapsByKeyMap, resolveWorldTransform } from '@/utils/mapParenting';
 
+// Stable no-op handlers: viewer mode passes these to memoized children so a
+// parent re-render does not invalidate their props.
+const NOOP = (): void => {};
+
 export interface ViewerPlayAreaProps {
     scene: Scene;
     playAreaRef: RefObject<HTMLElement | null>;
@@ -143,7 +147,7 @@ export function ViewerPlayArea({
                                             mapKeyOf(map) === scene.activeMapId ||
                                             map.name === scene.activeMapId
                                         }
-                                        onUpdate={() => {}}
+                                        onUpdate={NOOP}
                                         isViewerMode={true}
                                         zIndex={(scene.maps?.length || 0) - index}
                                         scale={displayScale}
@@ -172,8 +176,8 @@ export function ViewerPlayArea({
                         gridSize={scene.gridSettings.gridSize}
                         isActive={false}
                         isAdmin={false}
-                        onUpdate={() => {}}
-                        onDelete={() => {}}
+                        onUpdate={NOOP}
+                        onDelete={NOOP}
                         scale={displayScale}
                         gridSettings={scene.gridSettings}
                         isHighlighted={marker.id === highlightedMarkerId}
@@ -194,8 +198,8 @@ export function ViewerPlayArea({
                         isActive={false}
                         isAdmin={false}
                         isViewerMode={true}
-                        onUpdate={() => {}}
-                        onDelete={() => {}}
+                        onUpdate={NOOP}
+                        onDelete={NOOP}
                         scale={displayScale}
                         gridSettings={scene.gridSettings}
                     />
@@ -219,7 +223,7 @@ export function ViewerPlayArea({
                             key={entry.id}
                             entry={entry}
                             isAdmin={false}
-                            onUpdate={() => {}}
+                            onUpdate={NOOP}
                             containerRef={playAreaRef}
                             gridSettings={scene.gridSettings}
                             defaultTokenFootprint={
