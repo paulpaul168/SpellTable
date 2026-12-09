@@ -46,7 +46,14 @@ def _set_sqlite_pragmas(dbapi_connection: Any, _connection_record: Any) -> None:
 
 
 # Create SessionLocal class (SQLAlchemy naming; not UPPER_CASE)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)  # pylint: disable=invalid-name
+# expire_on_commit=False keeps loaded objects usable after commit without
+# re-SELECTing every attribute (response building reads in-memory values).
+SessionLocal = sessionmaker(
+    autocommit=False,
+    autoflush=False,
+    expire_on_commit=False,
+    bind=engine,
+)  # pylint: disable=invalid-name
 
 # Create Base class - this will be shared across all models
 Base = declarative_base()
