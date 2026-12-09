@@ -10,8 +10,6 @@ license = {text = "SpellTable is dual-licensed under the GNU Affero General Publ
 dependencies = [
     "fastapi>=0.162.0",
     "uvicorn>=0.54.0",
-    "python-socketio>=5.17.0",
-    "python-engineio>=4.15.0",
     "python-multipart>=0.0.32",
     "loguru>=0.7.3",
     "pydantic>=2.14.0",
