@@ -17,6 +17,12 @@ fi
 # ComfyUI on LAN (DGX Spark) for AI map generate / inpaint
 export COMFYUI_BASE_URL="${COMFYUI_BASE_URL:-http://192.168.1.153:8188}"
 
+# JWT signing key: backend refuses to start without it. For local dev a
+# random per-session key is generated (logins reset on restart).
+if [ -z "$SECRET_KEY" ]; then
+  export SECRET_KEY="$(openssl rand -hex 32 2>/dev/null || python3 -c 'import secrets; print(secrets.token_hex(32))')"
+fi
+
 # Start the backend server
 cd "$ROOT_DIR/backend"
 uv sync --no-dev

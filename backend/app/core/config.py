@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from loguru import logger
 
 from .connection_manager import ConnectionManager
+from .settings import get_cors_origins
 
 
 def create_app() -> FastAPI:
@@ -20,10 +21,10 @@ def create_app() -> FastAPI:
     logger.info("Creating FastAPI application")
     app = FastAPI()
 
-    # Enable CORS
+    # Enable CORS (origins from CORS_ORIGINS env; defaults to local dev)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=get_cors_origins(),
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import shutil
 import threading
 from pathlib import Path
@@ -14,6 +13,7 @@ from loguru import logger
 from PIL import Image
 
 from ..core.constants import MAP_TILES_DIR, MAPS_DIR
+from ..core.paths import safe_resolve
 
 TILE_SIZE = 512
 OVERVIEW_MAX_EDGE = 1024
@@ -39,9 +39,11 @@ def normalize_map_rel_path(rel_path: str) -> str:
 
 
 def source_path_for_rel(rel_path: str) -> Path:
-    """Resolve a maps-relative path to an absolute source file."""
-    normalized = normalize_map_rel_path(rel_path)
-    return Path(MAPS_DIR) / normalized.replace("/", os.sep)
+    """Resolve a maps-relative path to an absolute source file.
+
+    Raises ValueError if the path escapes MAPS_DIR.
+    """
+    return safe_resolve(MAPS_DIR, rel_path)
 
 
 def tile_cache_dir_for_rel(rel_path: str) -> Path:
@@ -49,11 +51,13 @@ def tile_cache_dir_for_rel(rel_path: str) -> Path:
     Cache directory for a map file.
 
     ``CoS/foo/bar.jpg`` → ``storage/map_tiles/CoS/foo/bar/``
+
+    Raises ValueError if the path escapes MAP_TILES_DIR.
     """
     normalized = normalize_map_rel_path(rel_path)
     stem_path = Path(normalized)
     without_ext = stem_path.with_suffix("")
-    return Path(MAP_TILES_DIR) / Path(*without_ext.parts)
+    return safe_resolve(MAP_TILES_DIR, str(without_ext))
 
 
 def is_tileable(rel_path: str) -> bool:
@@ -364,6 +368,8 @@ def get_overview_file(rel_path: str) -> Path:
 
 def delete_tiles_for_map(rel_path: str) -> None:
     cache_dir = tile_cache_dir_for_rel(rel_path)
+    if cache_dir == Path(MAP_TILES_DIR).resolve():
+        raise ValueError("Refusing to delete the entire tile cache")
     if cache_dir.exists():
         shutil.rmtree(cache_dir)
         logger.info(f"Deleted tile cache for {normalize_map_rel_path(rel_path)}")
@@ -394,7 +400,9 @@ def delete_tiles_under_folder(folder_rel: str) -> None:
     folder = normalize_map_rel_path(folder_rel).rstrip("/")
     if not folder:
         return
-    root = Path(MAP_TILES_DIR) / Path(*folder.split("/"))
+    root = safe_resolve(MAP_TILES_DIR, folder)
+    if root == Path(MAP_TILES_DIR).resolve():
+        raise ValueError("Refusing to delete the entire tile cache")
     if root.exists():
         shutil.rmtree(root)
         logger.info(f"Deleted tile caches under folder {folder}")
@@ -403,10 +411,13 @@ def delete_tiles_under_folder(folder_rel: str) -> None:
 def rename_tiles_under_folder(old_folder: str, new_folder: str) -> None:
     old = normalize_map_rel_path(old_folder).rstrip("/")
     new = normalize_map_rel_path(new_folder).rstrip("/")
-    if not old:
+    if not old or not new:
         return
-    old_root = Path(MAP_TILES_DIR) / Path(*old.split("/"))
-    new_root = Path(MAP_TILES_DIR) / Path(*new.split("/"))
+    cache_root = Path(MAP_TILES_DIR).resolve()
+    old_root = safe_resolve(MAP_TILES_DIR, old)
+    new_root = safe_resolve(MAP_TILES_DIR, new)
+    if old_root == cache_root or new_root == cache_root:
+        raise ValueError("Refusing to move the entire tile cache")
     if not old_root.exists():
         return
     new_root.parent.mkdir(parents=True, exist_ok=True)

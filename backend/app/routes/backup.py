@@ -9,7 +9,7 @@ import tempfile
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime
-from typing import cast
+from typing import Any, cast
 
 from fastapi import (
     APIRouter,
@@ -26,8 +26,10 @@ from loguru import logger
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from ..core.auth import require_admin_role
 from ..core.constants import CAMPAIGN_IMAGES_DIR, MAPS_DIR, SCENES_DIR, SOUNDS_DIR
 from ..core.database import get_db
+from ..core.paths import safe_resolve
 from ..models.campaign import Campaign
 from ..models.campaign_images import CampaignImage
 from ..models.campaign_notes import CampaignNote
@@ -37,6 +39,7 @@ from ..models.campaign_tavern import (
     TavernOptionDefinition,
     TavernOptionInstance,
 )
+from ..models.user import User
 
 router = APIRouter()
 
@@ -196,18 +199,25 @@ def _extract_and_copy_file(
     context: ExtractionContext, file_path: str, parts: list[str]
 ) -> None:
     """Extract a file from zip and copy it to destination."""
-    # Extract the file
-    extract_path = os.path.join(context.temp_dir, file_path)
+    # Determine the destination path; reject zip-slip entries that escape
+    rel_path = "/".join(parts[1:])  # Skip the content type part
+    try:
+        extract_path = safe_resolve(context.temp_dir, file_path)
+        dest_path = safe_resolve(context.dest_dir, rel_path)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Backup archive contains an unsafe path: {file_path}",
+        ) from e
+
+    # Extract the file (for contained names ZipFile.extract lands exactly at
+    # extract_path)
     context.zip_file.extract(file_path, context.temp_dir)
 
     # Count size for logging
     if os.path.isfile(extract_path):
         file_size = os.path.getsize(extract_path)
         context.stats.total_size += file_size
-
-    # Determine the destination path
-    rel_path = "/".join(parts[1:])  # Skip the content type part
-    dest_path = os.path.join(context.dest_dir, rel_path)
 
     # Create the destination directory if it doesn't exist
     os.makedirs(os.path.dirname(dest_path), exist_ok=True)
@@ -825,6 +835,7 @@ async def export_backup(
     diary: bool = Query(True),
     users: bool = Query(True),
     include_folders: list[str] | None = Query(None),
+    _admin: User = Depends(require_admin_role),
     db: Session = Depends(get_db),
 ) -> FileResponse:
     """
@@ -978,8 +989,9 @@ async def import_backup(
     campaigns: bool = Form(True),
     diary: bool = Form(True),
     users: bool = Form(True),
+    _admin: User = Depends(require_admin_role),
     db: Session = Depends(get_db),
-) -> dict[str, str]:
+) -> dict[str, Any]:
     """
     Import a backup file with selected options.
 
@@ -1047,6 +1059,8 @@ async def import_backup(
             "total_size": stats.total_size,
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.exception(f"Error importing backup: {str(e)}")
         raise HTTPException(

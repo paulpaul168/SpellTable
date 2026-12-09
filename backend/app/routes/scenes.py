@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import uuid
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -14,6 +15,7 @@ from loguru import logger
 
 from ..core.auth import get_current_active_user, require_admin_role
 from ..core.constants import SCENES_DIR
+from ..core.paths import safe_basename, safe_resolve
 from ..models.scenes import FolderCreateRequest, FolderRenameRequest, SceneData
 from ..models.user import User
 
@@ -80,12 +82,12 @@ async def save_scene(
         scene.id = str(uuid.uuid4())
         scene.sort_order = _next_sort_order(scene.folder)
 
-        if scene.folder:
-            folder_path = os.path.join(SCENES_DIR, scene.folder)
-            os.makedirs(folder_path, exist_ok=True)
-            scene_file = os.path.join(folder_path, f"{scene.id}.json")
-        else:
-            scene_file = os.path.join(SCENES_DIR, f"{scene.id}.json")
+        try:
+            folder_path = safe_resolve(SCENES_DIR, scene.folder or "")
+            scene_file = safe_resolve(folder_path, f"{scene.id}.json")
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail="Invalid scene folder") from e
+        os.makedirs(folder_path, exist_ok=True)
 
         with open(file=scene_file, mode="w", encoding="utf-8") as f:
             json.dump(scene.model_dump(by_alias=True), f)
@@ -147,14 +149,15 @@ async def create_folder(
     Create a folder.
     """
     try:
+        relative = request.folder_name
         if request.parent_folder:
-            folder_path = os.path.join(
-                SCENES_DIR, request.parent_folder, request.folder_name
-            )
-        else:
-            folder_path = os.path.join(SCENES_DIR, request.folder_name)
+            relative = f"{request.parent_folder}/{request.folder_name}"
+        try:
+            folder_path = safe_resolve(SCENES_DIR, relative)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail="Invalid folder path") from e
 
-        if os.path.exists(folder_path):
+        if folder_path.exists():
             raise HTTPException(status_code=400, detail="Folder already exists")
         os.makedirs(folder_path)
         return {"message": "Folder created successfully"}
@@ -174,8 +177,15 @@ async def delete_folder(
     Delete a folder.
     """
     try:
-        full_path = os.path.join(SCENES_DIR, folder_path)
-        if not os.path.exists(full_path):
+        try:
+            full_path = safe_resolve(SCENES_DIR, folder_path)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail="Invalid folder path") from e
+        if full_path == Path(SCENES_DIR).resolve():
+            raise HTTPException(
+                status_code=400, detail="Refusing to delete the scenes root"
+            )
+        if not full_path.exists():
             raise HTTPException(status_code=404, detail="Folder not found")
         shutil.rmtree(full_path)
         return {"message": "Folder deleted successfully"}
@@ -248,12 +258,12 @@ async def update_scene(
         scene.id = scene_id
 
         # Move file when folder changes (including move to root)
-        if scene.folder:
-            new_folder_path = os.path.join(SCENES_DIR, scene.folder)
-            os.makedirs(new_folder_path, exist_ok=True)
-            new_scene_file = os.path.join(new_folder_path, f"{scene_id}.json")
-        else:
-            new_scene_file = os.path.join(SCENES_DIR, f"{scene_id}.json")
+        try:
+            new_folder_path = safe_resolve(SCENES_DIR, scene.folder or "")
+            new_scene_file = safe_resolve(new_folder_path, f"{scene_id}.json")
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail="Invalid scene folder") from e
+        os.makedirs(new_folder_path, exist_ok=True)
 
         if scene_file != new_scene_file:
             shutil.move(scene_file, new_scene_file)
@@ -288,7 +298,10 @@ async def upload_scene_image(
         os.makedirs(images_dir, exist_ok=True)
 
         image_id = str(uuid.uuid4())
-        safe_name = file.filename or "image"
+        try:
+            safe_name = safe_basename(file.filename or "image")
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail="Invalid file name") from e
         image_path = os.path.join(images_dir, f"{image_id}_{safe_name}")
         file_content = await file.read()
         with open(image_path, "wb") as buffer:
@@ -389,7 +402,10 @@ async def upload_table_handout(
         handouts_dir = os.path.join(SCENES_DIR, "table_handouts")
         os.makedirs(handouts_dir, exist_ok=True)
         image_id = str(uuid.uuid4())
-        safe_name = file.filename or "handout"
+        try:
+            safe_name = safe_basename(file.filename or "handout")
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail="Invalid file name") from e
         dest = os.path.join(handouts_dir, f"{image_id}_{safe_name}")
         content = await file.read()
         with open(dest, "wb") as buffer:
@@ -431,8 +447,15 @@ async def delete_scene_image(
         if not image_to_delete:
             raise HTTPException(status_code=404, detail="Image not found")
 
-        image_path = os.path.join(SCENES_DIR, image_to_delete["path"])
-        if os.path.exists(image_path):
+        try:
+            image_path = safe_resolve(SCENES_DIR, image_to_delete["path"])
+        except (ValueError, KeyError, TypeError):
+            logger.warning(
+                f"Scene image path escaped scenes root, skipping file removal: "
+                f"{image_to_delete.get('path')!r}"
+            )
+            image_path = None
+        if image_path is not None and image_path.exists():
             os.remove(image_path)
 
         scene_data["images"] = [img for img in images if img.get("id") != image_id]
@@ -455,12 +478,23 @@ async def rename_folder(
 ) -> dict[str, str]:
     """Rename a folder in the scenes directory."""
     try:
-        old_path = os.path.join(SCENES_DIR, folder_path)
-        if not os.path.exists(old_path):
+        try:
+            old_path = safe_resolve(SCENES_DIR, folder_path)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail="Invalid folder path") from e
+        if not old_path.exists():
             raise HTTPException(status_code=404, detail="Folder not found")
 
-        parent_dir = os.path.dirname(old_path)
-        new_path = os.path.join(parent_dir, request.new_name)
+        new_name = (request.new_name or "").strip()
+        if (
+            not new_name
+            or "/" in new_name
+            or "\\" in new_name
+            or new_name in (".", "..")
+        ):
+            raise HTTPException(status_code=400, detail="Invalid folder name")
+
+        new_path = old_path.parent / new_name
 
         if os.path.exists(new_path):
             raise HTTPException(

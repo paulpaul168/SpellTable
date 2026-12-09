@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 from loguru import logger
 
 from app.core.constants import SOUNDS_DIR
+from app.core.paths import safe_resolve
 
 router = APIRouter()
 
@@ -49,7 +50,10 @@ async def get_audio_file(category: str, filename: str) -> StreamingResponse:
                 status_code=400, detail="Invalid category. Must be 'loop' or 'oneshot'"
             )
 
-        file_path = SOUNDS_DIR / category / filename
+        try:
+            file_path = safe_resolve(SOUNDS_DIR, f"{category}/{filename}")
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail="Invalid file path") from e
 
         # Check if the file exists
         if not file_path.exists() or not file_path.is_file():

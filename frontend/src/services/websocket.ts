@@ -1,15 +1,19 @@
 import { Scene } from '@/types/map';
 import { getApiUrl } from "@/utils/api";
+import { authService } from '@/services/auth';
 
 /**
  * Build a valid WebSocket URL from NEXT_PUBLIC_API_URL / getApiUrl().
  * Absolute API bases (e.g. http://localhost:8010) must use that host — not
  * `${window.location.host}${fullUrl}` — or the URL is invalid and WebSocket throws.
+ *
+ * The backend requires a valid JWT on the handshake, passed as ?token=.
  */
 function resolveWebSocketUrl(): string {
     const apiBase = getApiUrl().trim();
     const isAbsolute = /^https?:\/\//i.test(apiBase);
 
+    let baseUrl: string;
     if (isAbsolute) {
         let parsed: URL;
         try {
@@ -19,16 +23,20 @@ function resolveWebSocketUrl(): string {
         }
         const wsProtocol = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
         // FastAPI mounts the socket at /ws on the API origin (no /api prefix).
-        return `${wsProtocol}//${parsed.host}/ws`;
+        baseUrl = `${wsProtocol}//${parsed.host}/ws`;
+    } else if (typeof window === 'undefined') {
+        baseUrl = `ws://localhost/api/ws`;
+    } else {
+        const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const path = apiBase.replace(/\/$/, '') || '';
+        baseUrl = `${wsProtocol}//${window.location.host}${path}/ws`;
     }
 
-    if (typeof window === 'undefined') {
-        return `ws://localhost/api/ws`;
+    const token = authService.getToken();
+    if (!token) {
+        throw new Error('Not authenticated: cannot open WebSocket without a token');
     }
-
-    const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const path = apiBase.replace(/\/$/, '') || '';
-    return `${wsProtocol}//${window.location.host}${path}/ws`;
+    return `${baseUrl}?token=${encodeURIComponent(token)}`;
 }
 
 export interface WebSocketMessage {

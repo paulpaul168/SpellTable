@@ -13,6 +13,7 @@ from loguru import logger
 
 from app.core.auth import get_password_hash
 from app.core.database import SessionLocal, init_db
+from app.models import campaign_tavern as _campaign_tavern_models  # noqa: F401
 from app.models.campaign import Campaign
 from app.models.user import User, UserRole
 

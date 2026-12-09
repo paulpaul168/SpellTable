@@ -5,6 +5,7 @@ This module contains the maps routes for the FastAPI app.
 import json
 import os
 import shutil
+from pathlib import Path
 from typing import Any
 
 from fastapi import (
@@ -24,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..core.auth import require_admin_role
 from ..core.constants import MAPS_DIR, SCENES_DIR
+from ..core.paths import safe_basename, safe_resolve
 from ..models.map import FolderItem, FolderRenameRequest, MapData, MapOrderRequest
 from ..models.user import User
 from ..services import comfyui, map_layers, map_tiles
@@ -49,7 +51,10 @@ def ensure_folder_exists(folder_path: str) -> None:
 
 def _dir_for_folder(folder: str | None) -> str:
     if folder:
-        return os.path.join(MAPS_DIR, folder.replace("\\", "/"))
+        try:
+            return str(safe_resolve(MAPS_DIR, folder))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail="Invalid folder path") from e
     return MAPS_DIR
 
 
@@ -380,17 +385,14 @@ async def create_folder(
     if "/" in folder_name or "\\" in folder_name or folder_name in (".", ".."):
         raise HTTPException(status_code=400, detail="Invalid folder name")
 
-    folder_path = (
-        os.path.join(MAPS_DIR, parent_folder, folder_name)
-        if parent_folder
-        else os.path.join(MAPS_DIR, folder_name)
-    )
-
-    # Reject path traversal via parent
+    relative = folder_name
     if parent_folder:
-        parent_norm = str(parent_folder).replace("\\", "/").strip("/")
-        if ".." in parent_norm.split("/"):
-            raise HTTPException(status_code=400, detail="Invalid parent folder")
+        relative = f"{parent_folder}/{folder_name}"
+
+    try:
+        folder_path = safe_resolve(MAPS_DIR, relative)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail="Invalid folder path") from e
 
     try:
         os.makedirs(folder_path, exist_ok=True)
@@ -405,7 +407,13 @@ async def delete_folder(
     _current_user: User = Depends(require_admin_role),
 ) -> dict[str, str]:
     """Delete a folder and all its contents (full relative path)."""
-    full_path = os.path.join(MAPS_DIR, folder_path)
+    try:
+        full_path = safe_resolve(MAPS_DIR, folder_path)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail="Invalid folder path") from e
+
+    if full_path == Path(MAPS_DIR).resolve():
+        raise HTTPException(status_code=400, detail="Refusing to delete the maps root")
 
     if not os.path.exists(full_path):
         raise HTTPException(status_code=404, detail=f"Folder '{folder_path}' not found")
@@ -425,13 +433,19 @@ async def rename_folder(
     _current_user: User = Depends(require_admin_role),
 ) -> dict[str, str]:
     """Rename a folder and update sidecar/scene folder references."""
-    old_path = os.path.join(MAPS_DIR, folder_path)
-    if not os.path.exists(old_path):
+    try:
+        old_path = safe_resolve(MAPS_DIR, folder_path)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail="Invalid folder path") from e
+    if not old_path.exists():
         raise HTTPException(status_code=404, detail="Folder not found")
 
-    parent_dir = os.path.dirname(old_path)
-    new_path = os.path.join(parent_dir, request.new_name)
-    if os.path.exists(new_path):
+    new_name = (request.new_name or "").strip()
+    if not new_name or "/" in new_name or "\\" in new_name or new_name in (".", ".."):
+        raise HTTPException(status_code=400, detail="Invalid folder name")
+
+    new_path = old_path.parent / new_name
+    if new_path.exists():
         raise HTTPException(
             status_code=400,
             detail=f"A folder named '{request.new_name}' already exists",
@@ -548,22 +562,27 @@ async def upload_map(
         if file.filename is None:
             raise HTTPException(status_code=400, detail="File name is required")
 
-        file_path = os.path.join(target_dir, file.filename)
+        try:
+            name = safe_basename(file.filename)
+            file_path = safe_resolve(target_dir, name)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail="Invalid file name") from e
+
         with open(file_path, "wb") as f:
             content = await file.read()
             f.write(content)
 
         # Append to order file so new uploads appear at end
         order = _read_order(folder or None)
-        if file.filename not in order:
-            order.append(file.filename)
+        if name not in order:
+            order.append(name)
             _write_order(folder or None, order)
 
-        rel_path = _map_rel_path(folder, file.filename)
+        rel_path = _map_rel_path(folder, name)
         _schedule_tile_generation(background_tasks, rel_path, force=True)
 
         return {
-            "filename": file.filename,
+            "filename": name,
             "folder": "" if folder is None else folder,
         }
     except OSError as e:
@@ -1166,9 +1185,10 @@ async def get_map_tile(
 async def get_map(path: str) -> FileResponse:
     """Get a map file by path (open — viewers need this for the board)."""
     try:
-        normalized_path = path.replace("/", os.path.sep).replace("\\", os.path.sep)
-        normalized_path = normalized_path.lstrip(os.path.sep)
-        file_path = os.path.join(MAPS_DIR, normalized_path)
+        try:
+            file_path = safe_resolve(MAPS_DIR, path)
+        except ValueError as e:
+            raise HTTPException(status_code=404, detail=f"Map not found: {path}") from e
 
         if not os.path.exists(file_path):
             filename = path.split("/")[-1]
@@ -1561,12 +1581,16 @@ async def store_map_data(
 ) -> dict[str, str]:
     """Store map data including folder information."""
     try:
-        target_dir = (
-            os.path.join(MAPS_DIR, map_data.folder) if map_data.folder else MAPS_DIR
-        )
-        ensure_folder_exists(target_dir)
+        try:
+            name = safe_basename(map_data.name)
+            target_dir = safe_resolve(MAPS_DIR, map_data.folder or "")
+            file_path = safe_resolve(target_dir, f"{name}.json")
+        except ValueError as e:
+            raise HTTPException(
+                status_code=400, detail="Invalid map name or folder"
+            ) from e
+        ensure_folder_exists(str(target_dir))
 
-        file_path = os.path.join(target_dir, f"{map_data.name}.json")
         with open(file=file_path, mode="w", encoding="utf-8") as f:
             json.dump(map_data.model_dump(), f)
 

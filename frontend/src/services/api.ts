@@ -2,6 +2,7 @@
  * API service for HTTP requests to the backend
  */
 import {getApiUrl} from "@/utils/api";
+import {authService} from "@/services/auth";
 
 const API_BASE_URL = getApiUrl();
 
@@ -17,7 +18,7 @@ export const backupService = {
     /**
      * Export a backup with selected options
      * @param options Backup options
-     * @returns URL to download the backup file
+     * @returns Blob with the backup zip (admin-only endpoint; fetched with auth)
      */
     async exportBackup(options: {
         maps: boolean;
@@ -27,7 +28,7 @@ export const backupService = {
         diary: boolean;
         users: boolean;
         include_folders?: string[];
-    }): Promise<string> {
+    }): Promise<Blob> {
         // Build query parameters for the options
         const params = new URLSearchParams();
         for (const [key, value] of Object.entries(options)) {
@@ -38,8 +39,17 @@ export const backupService = {
             }
         }
 
-        // Return the URL for downloading the backup
-        return `${API_BASE_URL}/backup/export?${params.toString()}`;
+        const response = await fetch(`${API_BASE_URL}/backup/export?${params.toString()}`, {
+            method: 'GET',
+            headers: { ...authService.getAuthHeader() },
+        });
+
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({ detail: 'Failed to export backup' }));
+            throw new Error(error.detail || 'Failed to export backup');
+        }
+
+        return await response.blob();
     },
 
     /**
@@ -72,11 +82,12 @@ export const backupService = {
 
         const response = await fetch(`${API_BASE_URL}/backup/import`, {
             method: 'POST',
+            headers: { ...authService.getAuthHeader() },
             body: formData,
         });
 
         if (!response.ok) {
-            const error = await response.json();
+            const error = await response.json().catch(() => ({ detail: 'Failed to import backup' }));
             throw new Error(error.detail || 'Failed to import backup');
         }
     },

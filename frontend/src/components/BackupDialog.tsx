@@ -61,18 +61,20 @@ export const BackupDialog: React.FC<BackupDialogProps> = ({ isOpen, onClose }) =
                 });
             }, 300);
 
-            // Export backup returns a URL that we can use to download the file
+            // Export backup fetches the zip as a blob (endpoint requires admin auth)
             setStatusMessage('Generating backup file...');
-            const downloadUrl = await backupService.exportBackup(exportOptions);
+            const blob = await backupService.exportBackup(exportOptions);
 
             // Create a temporary link and click it to trigger the download
             setStatusMessage('Downloading backup file...');
+            const objectUrl = URL.createObjectURL(blob);
             const a = document.createElement('a');
-            a.href = downloadUrl;
+            a.href = objectUrl;
             a.download = 'spelltable_backup.zip';
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);
+            URL.revokeObjectURL(objectUrl);
 
             // Complete the progress bar
             clearInterval(progressInterval);
@@ -89,7 +91,7 @@ export const BackupDialog: React.FC<BackupDialogProps> = ({ isOpen, onClose }) =
                 onClose();
             }, 1000);
         } catch (err) {
-            setError('Failed to export backup. Please try again.');
+            setError(err instanceof Error ? err.message : 'Failed to export backup. Please try again.');
             setStatusMessage('');
             setProgress(0);
             console.error(err);

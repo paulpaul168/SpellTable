@@ -13,6 +13,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from loguru import logger
 from starlette.websockets import WebSocketState
 
+from ..core.auth import verify_token
 from ..core.constants import SCENES_DIR
 
 router = APIRouter()
@@ -438,7 +439,16 @@ async def _setup_websocket_connection(websocket: WebSocket) -> str:
 async def websocket_endpoint(websocket: WebSocket) -> None:
     """
     WebSocket endpoint for the FastAPI app.
+
+    Requires a valid JWT passed as the ``token`` query parameter; the
+    handshake is rejected (HTTP 403) otherwise.
     """
+    token = websocket.query_params.get("token")
+    if not token or verify_token(token) is None:
+        logger.warning("WebSocket handshake rejected: missing or invalid token")
+        await websocket.close(code=1008)  # policy violation
+        return
+
     client_id: str | None = None
     try:
         client_id = await _setup_websocket_connection(websocket)
