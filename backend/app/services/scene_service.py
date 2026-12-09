@@ -69,6 +69,20 @@ def next_sort_order(folder: str | None) -> int:
 
 def find_scene_file(scene_id: str) -> str | None:
     """Locate the JSON file storing the scene with the given id."""
+    # Scene files are named ``{id}.json`` (see create_scene); prefer that
+    # direct hit and only parse every file as a fallback.
+    for root, _, files in os.walk(SCENES_DIR):
+        if f"{scene_id}.json" in files:
+            file_path = os.path.join(root, f"{scene_id}.json")
+            try:
+                with open(file=file_path, encoding="utf-8") as f:
+                    data = json.load(f)
+            except (OSError, json.JSONDecodeError):
+                data = None
+            if isinstance(data, dict) and data.get("id") == scene_id:
+                return file_path
+            break
+
     for root, _, files in os.walk(SCENES_DIR):
         for file in files:
             if file.endswith(".json") and file != "current_scene.json":

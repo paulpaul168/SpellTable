@@ -555,7 +555,7 @@ async def get_map_tile_overview(path: str) -> FileResponse:
     try:
         if not map_tiles.is_tileable(path):
             raise HTTPException(status_code=400, detail="Map format is not tileable")
-        overview = map_tiles.get_overview_file(path)
+        overview = await run_in_threadpool(map_tiles.get_overview_file, path)
         return FileResponse(
             overview,
             media_type="image/webp",

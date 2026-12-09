@@ -76,18 +76,36 @@ def _tile_path(cache_dir: Path, z: int, x: int, y: int) -> Path:
     return cache_dir / str(z) / str(x) / f"{y}.{TILE_FORMAT}"
 
 
+_META_CACHE_LIMIT = 64
+# Parsed meta.json cache keyed by (path, mtime_ns, size); writes are
+# invalidated automatically because the key includes the file stats.
+_meta_cache: dict[tuple[str, int, int], dict[str, Any]] = {}
+
+
 def read_meta(rel_path: str) -> dict[str, Any] | None:
     meta_file = _meta_path(tile_cache_dir_for_rel(rel_path))
+    try:
+        st = meta_file.stat()
+    except OSError:
+        return None
+    key = (str(meta_file), st.st_mtime_ns, st.st_size)
+    cached = _meta_cache.get(key)
+    if cached is not None:
+        return dict(cached)
     if not meta_file.is_file():
         return None
     try:
         with open(meta_file, encoding="utf-8") as f:
             data = json.load(f)
-        if isinstance(data, dict):
-            return data
     except (OSError, json.JSONDecodeError) as e:
         logger.warning(f"Failed to read tile meta for {rel_path}: {e}")
-    return None
+        return None
+    if not isinstance(data, dict):
+        return None
+    if len(_meta_cache) >= _META_CACHE_LIMIT:
+        _meta_cache.clear()
+    _meta_cache[key] = data
+    return data
 
 
 def tiles_are_fresh(rel_path: str) -> bool:
