@@ -216,7 +216,12 @@ async def create_tavern_definition(
     db: Session = Depends(get_db),
 ):
     _load_campaign(db, campaign_id, _admin)
-    return create_definition(db, campaign_id, body)
+    try:
+        return create_definition(db, campaign_id, body)
+    except TavernValidationError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)
+        ) from e
 
 
 @router.put(
@@ -235,6 +240,10 @@ async def update_tavern_definition(
         return update_definition(db, campaign_id, definition_id, body)
     except TavernNotFoundError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+    except TavernValidationError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)
+        ) from e
 
 
 @router.post(

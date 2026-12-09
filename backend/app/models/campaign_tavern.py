@@ -6,9 +6,9 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -112,6 +112,54 @@ class TavernLedgerEntry(Base):
 
 
 # --- Pydantic API schemas ---
+
+
+class _EffectBase(BaseModel):
+    """Strict base for effect payloads: unknown fields are typos, not data."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class TavernFixedIncomeEffect(_EffectBase):
+    kind: Literal["fixed_income_gp_per_tenday"]
+    amount: int = Field(..., ge=0)
+
+
+class TavernRecurringCostEffect(_EffectBase):
+    kind: Literal["recurring_cost_gp_per_tenday"]
+    amount: int = Field(..., ge=0)
+
+
+class TavernBusinessRollBonusEffect(_EffectBase):
+    kind: Literal["business_roll_bonus"]
+    amount: int
+
+
+class TavernValuationBonusEffect(_EffectBase):
+    kind: Literal["valuation_bonus"]
+    amount: int
+
+
+class TavernFlagEffect(_EffectBase):
+    kind: Literal["flag"]
+    key: str
+
+    @field_validator("key")
+    @classmethod
+    def key_must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("flag key must not be blank")
+        return value
+
+
+TavernEffect = Annotated[
+    TavernFixedIncomeEffect
+    | TavernRecurringCostEffect
+    | TavernBusinessRollBonusEffect
+    | TavernValuationBonusEffect
+    | TavernFlagEffect,
+    Field(discriminator="kind"),
+]
 
 
 class TavernStateResponse(BaseModel):

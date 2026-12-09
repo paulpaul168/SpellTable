@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from loguru import logger
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
 from ..core.tavern_business_table import (
@@ -36,6 +37,7 @@ from ..models.campaign_tavern import (
     TavernCatalogExportResponse,
     TavernCatalogImportBody,
     TavernCatalogImportResult,
+    TavernEffect,
     TavernInstanceStatus,
     TavernLedgerEntry,
     TavernLedgerEntryPatch,
@@ -55,6 +57,8 @@ from ..models.campaign_tavern import (
     TavernStateUpdate,
 )
 
+_effect_adapter = TypeAdapter(TavernEffect)
+
 
 class TavernValidationError(ValueError):
     """Invalid tavern input, or an operation the service refuses."""
@@ -62,6 +66,26 @@ class TavernValidationError(ValueError):
 
 class TavernNotFoundError(LookupError):
     """A tavern definition, instance, or ledger entry does not exist."""
+
+
+def _validate_effect_json(ej: Any) -> None:
+    """Reject unknown or malformed effects on write.
+
+    Reads stay lenient (``tavern_rules.effect_from_json``) so legacy rows
+    with odd payloads keep working; only new writes are held to the schema.
+    """
+    if ej is None:
+        return
+    items: list[Any] = ej if isinstance(ej, list) else [ej]
+    for item in items:
+        try:
+            _effect_adapter.validate_python(item)
+        except ValidationError as e:
+            first = e.errors()[0]
+            loc = ".".join(str(part) for part in first["loc"]) or "effect"
+            raise TavernValidationError(
+                f"Invalid effect_json ({loc}: {first['msg']})"
+            ) from e
 
 
 def get_campaign(db: Session, campaign_id: int) -> Campaign | None:
@@ -280,6 +304,7 @@ def import_catalog(
         if body.mode == "append" and name in existing:
             skipped += 1
             continue
+        _validate_effect_json(entry.effect_json)
         db.add(
             TavernOptionDefinition(
                 campaign_id=campaign_id,
@@ -366,6 +391,7 @@ def create_definition(
     db: Session, campaign_id: int, body: TavernOptionDefinitionCreate
 ) -> TavernBundleResponse:
     """Add a new option definition to the campaign catalog."""
+    _validate_effect_json(body.effect_json)
     get_or_create_state(db, campaign_id)
     row = TavernOptionDefinition(
         campaign_id=campaign_id,
@@ -399,6 +425,8 @@ def update_definition(
     if not row:
         raise TavernNotFoundError("Definition not found")
     data: dict[str, Any] = body.model_dump(exclude_unset=True)
+    if "effect_json" in data:
+        _validate_effect_json(data["effect_json"])
     if "name" in data and data["name"] is not None:
         data["name"] = data["name"].strip()
     for key, val in data.items():

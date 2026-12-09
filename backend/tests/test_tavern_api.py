@@ -552,3 +552,74 @@ def test_access_control(client, admin_headers, user_headers):
 
     response = client.get(TAVERN.format(cid=999999), headers=admin_headers)
     assert response.status_code == 404
+
+
+def test_definition_rejects_invalid_effects(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+    base = TAVERN.format(cid=cid) + "/definitions"
+
+    def _try(effect):
+        return client.post(
+            base,
+            json={"name": f"Eff {uuid4().hex[:6]}", "effect_json": effect},
+            headers=admin_headers,
+        )
+
+    unknown_kind = _try({"kind": "magic_beans", "amount": 1})
+    assert unknown_kind.status_code == 400
+    assert "effect_json" in unknown_kind.json()["detail"]
+
+    assert _try({"kind": "fixed_income_gp_per_tenday", "amount": -5}).status_code == 400
+    assert _try({"kind": "business_roll_bonus", "amountt": 2}).status_code == 400
+    assert _try({"kind": "flag", "key": "   "}).status_code == 400
+    assert _try(["oops"]).status_code == 400
+
+    # valid shapes still pass: effect list, negative roll bonus
+    ok = _try(
+        [
+            {"kind": "flag", "key": "bouncers"},
+            {"kind": "business_roll_bonus", "amount": -2},
+        ]
+    )
+    assert ok.status_code == 200
+
+
+def test_update_definition_validates_effects(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+    definition_id = _create_definition(client, admin_headers, cid)
+
+    response = client.put(
+        TAVERN.format(cid=cid) + f"/definitions/{definition_id}",
+        json={"effect_json": {"kind": "nope"}},
+        headers=admin_headers,
+    )
+    assert response.status_code == 400
+
+    response = client.put(
+        TAVERN.format(cid=cid) + f"/definitions/{definition_id}",
+        json={"effect_json": {"kind": "valuation_bonus", "amount": 3}},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+
+
+def test_import_catalog_rejects_invalid_effects_atomically(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+
+    response = client.post(
+        TAVERN.format(cid=cid) + "/catalog-import",
+        json={
+            "mode": "append",
+            "definitions": [
+                {"name": "Good One"},
+                {"name": "Bad", "effect_json": {"kind": "wizard"}},
+            ],
+        },
+        headers=admin_headers,
+    )
+    assert response.status_code == 400
+    assert "effect_json" in response.json()["detail"]
+
+    # a rejected import must not leave partial definitions behind
+    bundle = _bundle(client, admin_headers, cid)
+    assert bundle["definitions"] == []
