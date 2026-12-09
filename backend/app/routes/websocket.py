@@ -1,11 +1,13 @@
 """
 This module contains the websocket routes for the FastAPI app.
+
+Transport concerns (client registry, broadcast, message dispatch) live here;
+live scene persistence and turn-order rules live in
+``app/services/scene_service.py``.
 """
 
 import asyncio
-import copy
 import json
-import os
 import uuid
 from typing import Any
 
@@ -14,7 +16,12 @@ from loguru import logger
 from starlette.websockets import WebSocketState
 
 from ..core.auth import verify_token
-from ..core.constants import SCENES_DIR
+from ..services.scene_service import (
+    apply_turn_change,
+    load_current_scene,
+    resolve_turn_target,
+    schedule_current_scene_save,
+)
 
 router = APIRouter()
 
@@ -26,10 +33,6 @@ _client_ids: dict[WebSocket, str] = {}
 clients_lock = asyncio.Lock()
 # Active screen-share publisher (WebSocket client id)
 active_sharer_id: str | None = None
-# Debounced scene persistence
-_pending_scene_save: dict[str, Any] | None = None
-_scene_save_task: asyncio.Task[None] | None = None
-SCENE_SAVE_DEBOUNCE_SEC = 1.0
 
 SCREEN_SHARE_UNICAST_TYPES = frozenset(
     {
@@ -101,89 +104,17 @@ async def _send_to_client(target_client_id: str, message: dict[str, Any]) -> Non
 
 async def _send_initial_scene(websocket: WebSocket) -> None:
     """Send the current scene to a newly connected client."""
-    try:
-        scene_file = os.path.join(SCENES_DIR, "current_scene.json")
-        if os.path.exists(scene_file):
-            with open(file=scene_file, encoding="utf-8") as f:
-                scene_data = json.load(f)
-                await websocket.send_json({"type": "scene_update", "scene": scene_data})
-    except (OSError, json.JSONDecodeError) as e:
-        logger.exception(f"Error sending initial scene: {e}")
-
-
-async def _save_scene_data(scene_data: dict[str, Any]) -> None:
-    """Save scene data to file."""
-    try:
-        scene_file = os.path.join(SCENES_DIR, "current_scene.json")
-        os.makedirs(os.path.dirname(scene_file), exist_ok=True)
-        with open(file=scene_file, mode="w", encoding="utf-8") as f:
-            json.dump(scene_data, f)
-    except (OSError, json.JSONDecodeError) as e:
-        logger.exception(f"Error saving scene: {e}")
-
-
-async def _schedule_scene_save(scene_data: dict[str, Any]) -> None:
-    """Persist scene to disk after a quiet period to avoid write storms during drag."""
-    global _pending_scene_save, _scene_save_task
-    _pending_scene_save = scene_data
-    if _scene_save_task and not _scene_save_task.done():
-        _scene_save_task.cancel()
-        try:
-            await _scene_save_task
-        except asyncio.CancelledError:
-            pass
-
-    async def _debounced_save() -> None:
-        await asyncio.sleep(SCENE_SAVE_DEBOUNCE_SEC)
-        if _pending_scene_save is not None:
-            await _save_scene_data(_pending_scene_save)
-
-    _scene_save_task = asyncio.create_task(_debounced_save())
+    scene_data = load_current_scene()
+    if scene_data is None:
+        return
+    await websocket.send_json({"type": "scene_update", "scene": scene_data})
 
 
 async def _handle_scene_update(websocket: WebSocket, message: dict[str, Any]) -> None:
     """Handle scene update messages."""
     scene_data = message.get("scene", {})
-    await _schedule_scene_save(scene_data)
+    await schedule_current_scene_save(scene_data)
     await _broadcast_to_others(websocket, {"type": "scene_update", "scene": scene_data})
-
-
-def _load_current_scene_sync() -> dict[str, Any] | None:
-    """Load the live scene from pending save or current_scene.json."""
-    if _pending_scene_save is not None:
-        return copy.deepcopy(_pending_scene_save)
-    scene_file = os.path.join(SCENES_DIR, "current_scene.json")
-    if not os.path.exists(scene_file):
-        return None
-    try:
-        with open(file=scene_file, encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else None
-    except (OSError, json.JSONDecodeError) as e:
-        logger.exception(f"Error loading current scene: {e}")
-        return None
-
-
-def _apply_turn_change(
-    entries: list[dict[str, Any]], new_current_id: str
-) -> list[dict[str, Any]]:
-    """Mirror frontend applyTurnChangeToEntries for table hub actions."""
-    updated: list[dict[str, Any]] = []
-    for entry in entries:
-        entry_copy = copy.deepcopy(entry)
-        is_killed = bool(entry_copy.get("isKilled"))
-        is_current = not is_killed and entry_copy.get("id") == new_current_id
-        if is_current:
-            entry_copy["isCurrentTurn"] = True
-            map_pos = entry_copy.get("mapPosition")
-            entry_copy["turnMovementPath"] = (
-                [copy.deepcopy(map_pos)] if map_pos else None
-            )
-        else:
-            entry_copy["isCurrentTurn"] = False
-            entry_copy["turnMovementPath"] = None
-        updated.append(entry_copy)
-    return updated
 
 
 async def _handle_table_action(_websocket: WebSocket, message: dict[str, Any]) -> None:
@@ -193,35 +124,17 @@ async def _handle_table_action(_websocket: WebSocket, message: dict[str, Any]) -
         logger.warning(f"Ignoring unknown table_action: {action}")
         return
 
-    scene = _load_current_scene_sync()
+    scene = load_current_scene()
     if scene is None:
         logger.warning("table_action: no current scene")
         return
 
-    entries = scene.get("initiativeOrder")
-    if not isinstance(entries, list) or not entries:
-        return
-
-    alive = [e for e in entries if isinstance(e, dict) and not e.get("isKilled")]
-    if not alive:
-        return
-
-    current_index = next((i for i, e in enumerate(alive) if e.get("isCurrentTurn")), -1)
-    if action == "next_turn":
-        next_index = 0 if current_index == -1 else (current_index + 1) % len(alive)
-    else:
-        next_index = (
-            len(alive) - 1
-            if current_index == -1
-            else (current_index - 1 + len(alive)) % len(alive)
-        )
-
-    target_id = alive[next_index].get("id")
+    target_id = resolve_turn_target(scene.get("initiativeOrder"), action)
     if not target_id:
         return
 
-    scene["initiativeOrder"] = _apply_turn_change(entries, str(target_id))
-    await _schedule_scene_save(scene)
+    scene["initiativeOrder"] = apply_turn_change(scene["initiativeOrder"], target_id)
+    await schedule_current_scene_save(scene)
     # Broadcast to all clients (including hub) — hub does not apply locally.
     await broadcast_scene_update(scene)
 

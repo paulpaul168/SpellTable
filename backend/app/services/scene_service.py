@@ -1,5 +1,6 @@
 """
-Scene library management: scene JSON files, folders, and scene images.
+Scene library management: scene JSON files, folders, scene images, and the
+live scene state (current_scene.json) with table-hub turn order.
 
 Filesystem logic lives here so the HTTP layer in ``app/routes/scenes.py``
 stays thin. Domain errors are raised as exceptions; the routes map them to
@@ -8,6 +9,8 @@ status codes (``SceneValidationError`` -> 400, ``SceneNotFoundError`` -> 404).
 
 from __future__ import annotations
 
+import asyncio
+import copy
 import json
 import os
 import shutil
@@ -377,3 +380,110 @@ def rename_folder(folder_path: str, new_name: str) -> None:
                 except (FileNotFoundError, json.JSONDecodeError, OSError) as e:
                     logger.exception(f"Error updating scene folder ref: {e}")
                     continue
+
+
+# ---------------------------------------------------------------------------
+# Live scene state (current_scene.json) and table-hub turn order
+# ---------------------------------------------------------------------------
+
+CURRENT_SCENE_FILENAME = "current_scene.json"
+
+# Debounced scene persistence
+_pending_scene_save: dict[str, Any] | None = None
+_scene_save_task: asyncio.Task[None] | None = None
+SCENE_SAVE_DEBOUNCE_SEC = 1.0
+
+
+def _current_scene_file() -> str:
+    return os.path.join(SCENES_DIR, CURRENT_SCENE_FILENAME)
+
+
+def save_current_scene(scene_data: dict[str, Any]) -> None:
+    """Save live scene data to current_scene.json."""
+    try:
+        scene_file = _current_scene_file()
+        os.makedirs(os.path.dirname(scene_file), exist_ok=True)
+        with open(file=scene_file, mode="w", encoding="utf-8") as f:
+            json.dump(scene_data, f)
+    except (OSError, json.JSONDecodeError) as e:
+        logger.exception(f"Error saving scene: {e}")
+
+
+async def schedule_current_scene_save(scene_data: dict[str, Any]) -> None:
+    """Persist scene to disk after a quiet period to avoid write storms during drag."""
+    global _pending_scene_save, _scene_save_task
+    _pending_scene_save = scene_data
+    if _scene_save_task and not _scene_save_task.done():
+        _scene_save_task.cancel()
+        try:
+            await _scene_save_task
+        except asyncio.CancelledError:
+            pass
+
+    async def _debounced_save() -> None:
+        await asyncio.sleep(SCENE_SAVE_DEBOUNCE_SEC)
+        if _pending_scene_save is not None:
+            save_current_scene(_pending_scene_save)
+
+    _scene_save_task = asyncio.create_task(_debounced_save())
+
+
+def load_current_scene() -> dict[str, Any] | None:
+    """Load the live scene from pending save or current_scene.json."""
+    if _pending_scene_save is not None:
+        return copy.deepcopy(_pending_scene_save)
+    scene_file = _current_scene_file()
+    if not os.path.exists(scene_file):
+        return None
+    try:
+        with open(file=scene_file, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else None
+    except (OSError, json.JSONDecodeError) as e:
+        logger.exception(f"Error loading current scene: {e}")
+        return None
+
+
+def apply_turn_change(
+    entries: list[dict[str, Any]], new_current_id: str
+) -> list[dict[str, Any]]:
+    """Mirror frontend applyTurnChangeToEntries for table hub actions."""
+    updated: list[dict[str, Any]] = []
+    for entry in entries:
+        entry_copy = copy.deepcopy(entry)
+        is_killed = bool(entry_copy.get("isKilled"))
+        is_current = not is_killed and entry_copy.get("id") == new_current_id
+        if is_current:
+            entry_copy["isCurrentTurn"] = True
+            map_pos = entry_copy.get("mapPosition")
+            entry_copy["turnMovementPath"] = (
+                [copy.deepcopy(map_pos)] if map_pos else None
+            )
+        else:
+            entry_copy["isCurrentTurn"] = False
+            entry_copy["turnMovementPath"] = None
+        updated.append(entry_copy)
+    return updated
+
+
+def resolve_turn_target(entries: Any, action: str) -> str | None:
+    """Next/prev alive initiative id for a table-hub turn action; None if none."""
+    if not isinstance(entries, list) or not entries:
+        return None
+
+    alive = [e for e in entries if isinstance(e, dict) and not e.get("isKilled")]
+    if not alive:
+        return None
+
+    current_index = next((i for i, e in enumerate(alive) if e.get("isCurrentTurn")), -1)
+    if action == "next_turn":
+        next_index = 0 if current_index == -1 else (current_index + 1) % len(alive)
+    else:
+        next_index = (
+            len(alive) - 1
+            if current_index == -1
+            else (current_index - 1 + len(alive)) % len(alive)
+        )
+
+    target_id = alive[next_index].get("id")
+    return str(target_id) if target_id else None
