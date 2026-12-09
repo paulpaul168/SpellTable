@@ -70,7 +70,7 @@ async def login(user_credentials: dict, db: Session = Depends(get_db)):
     return {
         "access_token": access_token,
         "token_type": "bearer",
-        "user": UserResponse.from_orm(user),
+        "user": UserResponse.model_validate(user),
     }
 
 
@@ -84,7 +84,7 @@ async def register(user: UserCreate, db: Session = Depends(get_db)):
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)
         ) from e
 
-    return UserResponse.from_orm(db_user)
+    return UserResponse.model_validate(db_user)
 
 
 @router.get("/users", response_model=list[UserResponse])
@@ -92,7 +92,7 @@ async def get_users(
     _current_user: User = Depends(require_admin_role), db: Session = Depends(get_db)
 ):
     """Get all users (admin only)."""
-    return [UserResponse.from_orm(user) for user in list_users(db)]
+    return [UserResponse.model_validate(user) for user in list_users(db)]
 
 
 @router.get("/users/{user_id}", response_model=UserResponse)
@@ -107,7 +107,7 @@ async def get_user_route(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
         )
-    return UserResponse.from_orm(user)
+    return UserResponse.model_validate(user)
 
 
 @router.put("/users/{user_id}", response_model=UserResponse)
@@ -127,7 +127,7 @@ async def update_user_route(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)
         ) from e
 
-    return UserResponse.from_orm(db_user)
+    return UserResponse.model_validate(db_user)
 
 
 @router.delete("/users/{user_id}")
@@ -152,7 +152,7 @@ async def delete_user_route(
 @router.get("/me", response_model=UserResponse)
 async def get_current_user_info(current_user: User = Depends(get_current_active_user)):
     """Get current user information."""
-    return UserResponse.from_orm(current_user)
+    return UserResponse.model_validate(current_user)
 
 
 @router.put("/me/admin-state")

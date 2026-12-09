@@ -89,7 +89,7 @@ async def get_campaign_users(
 ):
     """Get users assigned to a specific campaign."""
     campaign = _load_accessible_campaign(db, campaign_id, current_user)
-    return [UserResponse.from_orm(user) for user in campaign.users]
+    return [UserResponse.model_validate(user) for user in campaign.users]
 
 
 @router.put("/{campaign_id}", response_model=CampaignResponse)
