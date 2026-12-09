@@ -19,6 +19,7 @@ from fastapi import (
     Query,
     UploadFile,
 )
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from loguru import logger
 from sqlalchemy.orm import Session
@@ -102,7 +103,7 @@ async def export_backup(
 
         logger.info(f"Creating backup zip file at {zip_path}")
 
-        create_backup_zip(zip_path, options, db)
+        await run_in_threadpool(create_backup_zip, zip_path, options, db)
 
         logger.info(
             f"Backup zip file created successfully, size: {os.path.getsize(zip_path)} bytes"
@@ -178,7 +179,9 @@ async def import_backup(
             # Save uploaded file
             zip_path, _ = await _save_uploaded_file_async(backup_file, temp_dir)
 
-            stats = import_backup_archive(zip_path, temp_dir, options, db)
+            stats = await run_in_threadpool(
+                import_backup_archive, zip_path, temp_dir, options, db
+            )
 
         return {
             "message": "Backup imported successfully",

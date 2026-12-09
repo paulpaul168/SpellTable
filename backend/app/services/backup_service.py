@@ -382,7 +382,7 @@ def add_diary_content_to_zip(zip_file: zipfile.ZipFile, db: Session) -> None:
                 "campaign_id": note.campaign_id,
                 "title": note.title,
                 "content": note.content,
-                "created_by": note.created_by,
+                "created_by": note.author_id,
                 "created_at": note.created_at.isoformat() if note.created_at else None,
                 "updated_at": note.updated_at.isoformat() if note.updated_at else None,
             }
@@ -731,7 +731,7 @@ def import_diary_from_backup(zip_file: zipfile.ZipFile, db: Session) -> None:
                         campaign_id=note_data["campaign_id"],
                         title=note_data["title"],
                         content=note_data["content"],
-                        created_by=note_data.get("created_by", 1),
+                        author_id=note_data.get("created_by", 1),
                     )
                     db.add(new_note)
                     logger.info(f"Created new note: {note_data['title']}")
