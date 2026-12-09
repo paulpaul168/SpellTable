@@ -2608,6 +2608,10 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                 onStagedRevealChange={(enabled) =>
                     handleUpdateGridSettings({ ...scene.gridSettings, aoeStagedReveal: enabled })
                 }
+                aoeShowShapeOutline={scene.gridSettings.aoeShowShapeOutline === true}
+                onShowShapeOutlineChange={(enabled) =>
+                    handleUpdateGridSettings({ ...scene.gridSettings, aoeShowShapeOutline: enabled })
+                }
                 aoeEffectTheme={scene.gridSettings.aoeEffectTheme}
                 onAoeEffectThemeChange={(theme) =>
                     handleUpdateGridSettings({ ...scene.gridSettings, aoeEffectTheme: theme })

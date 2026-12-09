@@ -25,20 +25,18 @@ Optional **RagnaPixel Particle FX** free demo (CC-BY 4.0, credit Raphael Hatenci
 
 ### Realistic theme (video loops)
 
-MVP loops (`fireball`, `lightning-bolt`, `fog-cloud`) ship as WebM VP9 under `frontend/public/aoe-effects/themes/realistic/`. Each effect’s `meta.json` lists the intended stock source and license.
+All 13 palette effects ship as WebM VP9 (+ alpha) under `frontend/public/aoe-effects/themes/realistic/`. Masters are generated with **Wan 2.1 T2V** on the LAN ComfyUI host (`backend/comfy/wan_t2v_api.json`), then chromakeyed/encoded by the build script. Each effect’s `meta.json` records provenance.
 
-| Effect | Intended source | License |
-|--------|-----------------|---------|
-| fireball | [Mixkit — fire / explosion clips](https://mixkit.co/free-stock-video/fire/) | Mixkit Free License |
-| lightning-bolt | [Mixkit — storm / lightning](https://mixkit.co/free-stock-video/storm/) | Mixkit Free License |
-| fog-cloud | [Mixkit — smoke](https://mixkit.co/free-stock-video/smoke/) | Mixkit Free License |
+| Effect | Source | License |
+|--------|--------|---------|
+| all realistic `effectId`s | ComfyUI Wan 2.1 T2V (`wan2.1_t2v_1.3B_fp16`) | AI-generated (Wan 2.1) |
 
-Replace placeholder masters in `scripts/aoe-realistic-sources/<effect>/master.mp4` (download from the URLs above in a browser), then rebuild:
+Prompts: `scripts/aoe-realistic-prompts.json`. Generate / rebuild:
 
 ```bash
-python3 scripts/build-aoe-effects-realistic.py --effect fireball
-python3 scripts/build-aoe-effects-realistic.py --effect lightning-bolt
-python3 scripts/build-aoe-effects-realistic.py --effect fog-cloud
+python3 scripts/generate-aoe-realistic-comfy.py --effect fireball
+# or: python3 scripts/generate-aoe-realistic-comfy.py --all
+python3 scripts/build-aoe-effects-realistic.py --all
 ```
 
-Additional spells can be added the same way; see `scripts/aoe-realistic-sources/*/meta.json` for per-clip attribution fields.
+See `scripts/aoe-realistic-sources/*/meta.json` and `backend/comfy/README.md`.

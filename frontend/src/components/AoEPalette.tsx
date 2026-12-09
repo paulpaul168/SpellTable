@@ -41,6 +41,8 @@ interface AoEPaletteProps {
     onAddMarker: (marker: Omit<AoEMarker, 'id' | 'position'>) => void;
     aoeStagedReveal?: boolean;
     onStagedRevealChange?: (enabled: boolean) => void;
+    aoeShowShapeOutline?: boolean;
+    onShowShapeOutlineChange?: (enabled: boolean) => void;
     aoeEffectTheme?: AoEEffectTheme;
     onAoeEffectThemeChange?: (theme: AoEEffectTheme) => void;
     activeMarkers?: AoEMarker[];
@@ -74,23 +76,23 @@ type SpellPreset = {
 
 // Common D&D spells with AoE (20′ radius → 40′ diameter for sizeInFeet)
 const commonSpells: SpellPreset[] = [
-    { name: 'Arms of Hadar', shape: 'circle', size: 20, color: '#3D5C2E' },
-    { name: 'Black Tentacles', shape: 'square', size: 20, color: '#3D5C2E' },
+    { name: 'Arms of Hadar', shape: 'circle', size: 20, color: '#3D5C2E', effectId: 'arms-of-hadar' },
+    { name: 'Black Tentacles', shape: 'square', size: 20, color: '#3D5C2E', effectId: 'black-tentacles' },
     { name: 'Burning Hands', shape: 'cone', size: 15, color: '#FF5A5A', effectId: 'burning-hands' },
     { name: 'Call Lightning', shape: 'circle', size: 40, color: '#5AD5FF', effectId: 'call-lightning' },
     { name: 'Cloudkill', shape: 'circle', size: 20, color: '#C9E265', effectId: 'cloudkill' },
     { name: 'Cone of Cold', shape: 'cone', size: 60, color: '#5AD5FF', effectId: 'cone-of-cold' },
     { name: 'Darkness', shape: 'circle', size: 15, color: '#000000', effectId: 'darkness' },
-    { name: 'Dawn', shape: 'cylinder', size: 60, color: '#FFE566' },
-    { name: 'Destructive Wave', shape: 'circle', size: 60, color: '#5AD5FF' },
-    { name: 'Entangle', shape: 'square', size: 20, color: '#75FF5A' },
+    { name: 'Dawn', shape: 'cylinder', size: 60, color: '#FFE566', effectId: 'dawn' },
+    { name: 'Destructive Wave', shape: 'circle', size: 60, color: '#5AD5FF', effectId: 'destructive-wave' },
+    { name: 'Entangle', shape: 'square', size: 20, color: '#75FF5A', effectId: 'entangle' },
     { name: 'Faerie Fire', shape: 'cube', size: 20, color: '#CC5AFF' },
-    { name: 'Fear', shape: 'cone', size: 30, color: '#CC5AFF' },
+    { name: 'Fear', shape: 'cone', size: 30, color: '#CC5AFF', effectId: 'fear' },
     { name: 'Fireball', shape: 'circle', size: 40, color: '#FF5A5A', effectId: 'fireball' },
     { name: 'Fog Cloud', shape: 'circle', size: 20, color: '#C9C9C9', effectId: 'fog-cloud' },
-    { name: 'Grease', shape: 'square', size: 10, color: '#C9E265' },
+    { name: 'Grease', shape: 'square', size: 10, color: '#C9E265', effectId: 'grease' },
     { name: 'Hunger of Hadar', shape: 'circle', size: 40, color: '#3D5C2E' },
-    { name: 'Hypnotic Pattern', shape: 'cube', size: 30, color: '#CC5AFF' },
+    { name: 'Hypnotic Pattern', shape: 'cube', size: 30, color: '#CC5AFF', effectId: 'hypnotic-pattern' },
     { name: 'Ice Storm', shape: 'cylinder', size: 40, color: '#5AD5FF' },
     { name: 'Lightning Bolt', shape: 'line', size: 100, color: '#5AD5FF', effectId: 'lightning-bolt' },
     { name: 'Meteor Swarm', shape: 'circle', size: 40, color: '#FF5A5A', effectId: 'meteor-swarm' },
@@ -124,6 +126,8 @@ export const AoEPalette: React.FC<AoEPaletteProps> = ({
     onAddMarker,
     aoeStagedReveal = false,
     onStagedRevealChange,
+    aoeShowShapeOutline = false,
+    onShowShapeOutlineChange,
     aoeEffectTheme = DEFAULT_AOE_EFFECT_THEME,
     onAoeEffectThemeChange,
     activeMarkers = [],
@@ -580,6 +584,23 @@ export const AoEPalette: React.FC<AoEPaletteProps> = ({
                                         ))}
                                     </SelectContent>
                                 </Select>
+                            </div>
+                        )}
+                        {onShowShapeOutlineChange && (
+                            <div className="flex items-start space-x-2">
+                                <Checkbox
+                                    id="aoe-show-shape-outline"
+                                    checked={aoeShowShapeOutline}
+                                    onCheckedChange={(c) => onShowShapeOutlineChange(c === true)}
+                                />
+                                <div className="space-y-1">
+                                    <Label htmlFor="aoe-show-shape-outline" className="text-xs font-normal cursor-pointer leading-snug">
+                                        Show shape outline
+                                    </Label>
+                                    <p className="text-xs text-zinc-500">
+                                        Draw the AoE geometry stroke on top of spell animations so bounds stay visible.
+                                    </p>
+                                </div>
                             </div>
                         )}
                         {onStagedRevealChange && (

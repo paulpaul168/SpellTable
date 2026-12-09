@@ -78,7 +78,9 @@ export const AoEEffectVideo: React.FC<AoEEffectVideoProps> = ({
     const media = meta?.media ?? 'loop.webm';
     const src = meta ? getAoEEffectMediaUrl(theme, effectId, media) : '';
     const blendMode = meta?.blendMode ?? 'screen';
-    const zoom = meta?.zoom ?? 1;
+    const zoom = meta?.zoom ?? (fit === 'ball' ? 2.4 : 1);
+    /** Cone expand from apex → base (same idea as pixel `scale`). */
+    const coneScale = meta?.scale ?? (fit === 'cone' ? 1.65 : 1);
 
     useEffect(() => {
         const root = rootRef.current;
@@ -103,7 +105,7 @@ export const AoEEffectVideo: React.FC<AoEEffectVideoProps> = ({
     }, [meta, src]);
 
     const containerStyle = useMemo((): React.CSSProperties => {
-        const base: React.CSSProperties = {
+        return {
             position: 'absolute',
             inset: 0,
             overflow: 'hidden',
@@ -111,15 +113,27 @@ export const AoEEffectVideo: React.FC<AoEEffectVideoProps> = ({
             mixBlendMode: blendMode === 'normal' ? undefined : blendMode,
             ...clipStyle(shape, fit),
         };
-
-        if (fit === 'ball') {
-            return base;
-        }
-        return base;
     }, [shape, fit, opacity, blendMode]);
 
     const videoStyle = useMemo((): React.CSSProperties => {
         const filter = meta?.filter;
+        if (fit === 'cone') {
+            // Apex-anchored expand: grow from the cone point toward the base edge.
+            return {
+                position: 'absolute',
+                display: 'block',
+                left: '50%',
+                top: 0,
+                width: `${width * coneScale}px`,
+                height: `${height * coneScale}px`,
+                maxWidth: 'none',
+                transform: 'translateX(-50%)',
+                transformOrigin: 'top center',
+                objectFit: 'fill',
+                objectPosition: '50% 0%',
+                filter,
+            };
+        }
         if (fit === 'line-fill') {
             return {
                 width: '100%',
@@ -128,16 +142,7 @@ export const AoEEffectVideo: React.FC<AoEEffectVideoProps> = ({
                 objectPosition: 'center',
                 filter,
                 transform: zoom !== 1 ? `scale(${zoom})` : undefined,
-            };
-        }
-        if (fit === 'cone') {
-            return {
-                width: '100%',
-                height: '100%',
-                objectFit: 'cover',
-                objectPosition: '50% 100%',
-                filter,
-                transform: zoom !== 1 ? `scale(${zoom})` : undefined,
+                transformOrigin: 'center center',
             };
         }
         return {
@@ -147,8 +152,9 @@ export const AoEEffectVideo: React.FC<AoEEffectVideoProps> = ({
             objectPosition: 'center',
             filter,
             transform: zoom !== 1 ? `scale(${zoom})` : undefined,
+            transformOrigin: 'center center',
         };
-    }, [fit, meta?.filter, zoom]);
+    }, [fit, meta?.filter, zoom, coneScale, width, height]);
 
     if (!meta?.media) {
         return null;
@@ -159,7 +165,7 @@ export const AoEEffectVideo: React.FC<AoEEffectVideoProps> = ({
             <video
                 ref={videoRef}
                 key={src}
-                className="h-full w-full"
+                className={fit === 'cone' ? undefined : 'h-full w-full'}
                 style={videoStyle}
                 src={src}
                 autoPlay
