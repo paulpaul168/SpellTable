@@ -623,3 +623,40 @@ def test_import_catalog_rejects_invalid_effects_atomically(client, admin_headers
     # a rejected import must not leave partial definitions behind
     bundle = _bundle(client, admin_headers, cid)
     assert bundle["definitions"] == []
+
+
+def test_purchase_charges_treasury_and_writes_ledger(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+    definition_id = _create_definition(client, admin_headers, cid, purchase_cost_gp=100)
+
+    response = client.post(
+        TAVERN.format(cid=cid) + "/instances",
+        json={"definition_id": definition_id},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200, response.text
+    bundle = response.json()
+
+    assert bundle["state"]["treasury_gp"] == -100
+    purchases = [e for e in bundle["ledger"] if e["payload_json"].get("purchase")]
+    assert len(purchases) == 1
+    purchase = purchases[0]
+    assert purchase["net_change_gp"] == -100
+    assert purchase["settled_day"] == 0
+    assert purchase["payload_json"]["definition_id"] == definition_id
+    assert purchase["payload_json"]["cost_gp"] == 100
+
+
+def test_zero_cost_purchase_writes_no_ledger_entry(client, admin_headers):
+    cid = _campaign_id(client, admin_headers)
+    definition_id = _create_definition(client, admin_headers, cid, purchase_cost_gp=0)
+
+    response = client.post(
+        TAVERN.format(cid=cid) + "/instances",
+        json={"definition_id": definition_id},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    bundle = response.json()
+    assert bundle["state"]["treasury_gp"] == 0
+    assert bundle["ledger"] == []

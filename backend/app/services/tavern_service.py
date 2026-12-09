@@ -438,7 +438,11 @@ def update_definition(
 def create_instance(
     db: Session, campaign_id: int, body: TavernOptionInstanceCreate
 ) -> TavernBundleResponse:
-    """Purchase a definition: pending until its setup days elapse."""
+    """Purchase a definition: pending until its setup days elapse.
+
+    A positive purchase cost is charged to the treasury with an automatic
+    ledger line; the treasury may go negative (DM tool, no credit blocking).
+    """
     state = get_or_create_state(db, campaign_id)
     defn = (
         db.query(TavernOptionDefinition)
@@ -465,6 +469,24 @@ def create_instance(
         activates_on_day=activates,
     )
     db.add(inst)
+
+    cost = defn.purchase_cost_gp or 0
+    if cost > 0:
+        state.treasury_gp -= cost
+        db.add(
+            TavernLedgerEntry(
+                campaign_id=campaign_id,
+                settled_day=purchased,
+                payload_json={
+                    "purchase": True,
+                    "definition_id": defn.id,
+                    "name": defn.name,
+                    "cost_gp": cost,
+                },
+                net_change_gp=-cost,
+            )
+        )
+
     db.commit()
     promote_instances(db, campaign_id, state.current_day)
     return build_bundle(db, campaign_id)
