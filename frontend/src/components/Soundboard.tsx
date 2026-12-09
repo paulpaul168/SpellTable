@@ -75,6 +75,7 @@ export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
     const [isDragging, setIsDragging] = useState(false);
     const seekBarRef = useRef<HTMLDivElement>(null);
     const currentTrackRef = useRef(currentTrack);
+    const audioLoadedRef = useRef(false);
 
     useEffect(() => {
         currentTrackRef.current = currentTrack;
@@ -84,7 +85,7 @@ export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
     useEffect(() => {
         let timeUpdateInterval: NodeJS.Timeout | null = null;
 
-        if (isPlaying && currentTrack && currentTrack.audioElement) {
+        if (isOpen && isPlaying && currentTrack && currentTrack.audioElement) {
             // Update time immediately
             // eslint-disable-next-line react-hooks/set-state-in-effect -- sync the seekbar with the media element clock when playback starts
             setCurrentTime(currentTrack.audioElement.currentTime || 0);
@@ -116,7 +117,7 @@ export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
                 clearInterval(timeUpdateInterval);
             }
         };
-    }, [isPlaying, currentTrack]);
+    }, [isOpen, isPlaying, currentTrack]);
 
     // Build folder structure from tracks
     const buildFolderStructure = useCallback(() => {
@@ -205,17 +206,23 @@ export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
         }
     };
 
-    // Load audio once; filter extension noise without stacking multiple console.error patches.
+    // Load the audio library on first open; the panel stays mounted (hidden) while closed.
     useEffect(() => {
+        if (!isOpen || audioLoadedRef.current) return;
+        audioLoadedRef.current = true;
         void (async () => {
             await loadAudioFiles();
         })();
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- load the audio library once on first open
+    }, [isOpen]);
+
+    // Filter extension noise without stacking multiple console.error patches.
+    useEffect(() => {
         const restoreConsoleError = suppressKnownConsoleNoise();
         return () => {
             restoreConsoleError();
             stopAllAudio();
         };
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- load the audio library once on mount
     }, []);
 
     // Toggle folder expansion
