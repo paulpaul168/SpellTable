@@ -1,0 +1,10 @@
+{
+  "fit": "ball",
+  "blendMode": "screen",
+  "zoom": 1.4,
+  "loop": true,
+  "sourceUrl": "comfyui-wan-2.1",
+  "sourceTitle": "AI-generated Wan 2.1 T2V (wan2.1_t2v_1.3B_fp16.safetensors)",
+  "license": "AI-generated (Wan 2.1)",
+  "media": "loop.webm"
+}
