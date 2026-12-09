@@ -216,7 +216,7 @@ class Fc5MonsterCatalogService:
                     if not name:
                         el.clear()
                         continue
-                    base_slug = self._slugify(name)
+                    base_slug = self.slugify(name)
                     n = slug_counts.get(base_slug, 0) + 1
                     slug_counts[base_slug] = n
                     creature_id = base_slug if n == 1 else f"{base_slug}--{n}"
@@ -445,7 +445,7 @@ class Fc5MonsterCatalogService:
         return out
 
     @staticmethod
-    def _slugify(name: str) -> str:
+    def slugify(name: str) -> str:
         slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
         return slug or "creature"
 

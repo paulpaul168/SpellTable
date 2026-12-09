@@ -180,7 +180,7 @@ def resolve_catalog_by_display_name(name: str) -> dict[str, Any] | None:
 
     fc5 = Fc5MonsterCatalogService()
     if fc5.is_available():
-        slug = Fc5MonsterCatalogService._slugify(needle)
+        slug = Fc5MonsterCatalogService.slugify(needle)
         monster = fc5.get_creature_monster(slug)
         if monster is not None:
             return monster
