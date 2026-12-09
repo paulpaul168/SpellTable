@@ -14,7 +14,12 @@ import os
 # opt-in (ALLOW_INSECURE_SECRET=1) can reuse it for throwaway local runs.
 _INSECURE_DEFAULT_SECRET = "your-secret-key-here-change-in-production"
 
-_DEV_DEFAULT_CORS_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
+_DEV_DEFAULT_CORS_ORIGINS = [
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://localhost:3001",
+    "http://127.0.0.1:3001",
+]
 
 
 def _env(name: str) -> str:
