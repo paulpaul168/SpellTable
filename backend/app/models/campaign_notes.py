@@ -5,7 +5,7 @@ Campaign notes model and schemas.
 from datetime import datetime
 
 from pydantic import BaseModel
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import relationship
 
 from .user import Base
@@ -23,6 +23,8 @@ class CampaignNote(Base):
     author_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     title = Column(String(200), nullable=False)
     content = Column(Text, nullable=False)
+    folder = Column(String(200), nullable=True)
+    tags = Column(JSON, nullable=False, default=list)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
@@ -38,6 +40,8 @@ class CampaignNoteCreate(BaseModel):
 
     title: str
     content: str
+    folder: str | None = None
+    tags: list[str] = []
 
 
 class CampaignNoteUpdate(BaseModel):
@@ -45,6 +49,8 @@ class CampaignNoteUpdate(BaseModel):
 
     title: str | None = None
     content: str | None = None
+    folder: str | None = None
+    tags: list[str] | None = None
 
 
 class CampaignNoteResponse(BaseModel):
@@ -55,6 +61,8 @@ class CampaignNoteResponse(BaseModel):
     author_id: int
     title: str
     content: str
+    folder: str | None = None
+    tags: list[str] = []
     created_at: datetime
     updated_at: datetime
     author_name: str

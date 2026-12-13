@@ -54,6 +54,8 @@ def _to_response(
         author_id=note.author_id,
         title=note.title,
         content=note.content,
+        folder=note.folder,
+        tags=note.tags or [],
         created_at=note.created_at,
         updated_at=note.updated_at,
         author_name=author_name,
@@ -69,6 +71,8 @@ def create_note(
         author_id=author.id,
         title=note.title,
         content=note.content,
+        folder=note.folder.strip() if note.folder else None,
+        tags=[tag.strip() for tag in note.tags if tag.strip()],
     )
 
     db.add(db_note)
@@ -122,6 +126,11 @@ def update_note(
         note.title = note_update.title
     if note_update.content is not None:
         note.content = note_update.content
+    if note_update.folder is not None:
+        # An empty string clears the folder.
+        note.folder = note_update.folder.strip() or None
+    if note_update.tags is not None:
+        note.tags = [tag.strip() for tag in note_update.tags if tag.strip()]
 
     db.commit()
     db.refresh(note)

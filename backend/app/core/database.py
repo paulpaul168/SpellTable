@@ -100,6 +100,24 @@ def _create_foreign_key_indexes() -> None:
             conn.exec_driver_sql(statement)
 
 
+def _add_missing_columns() -> None:
+    """Add columns introduced after the initial release of a table."""
+    if not _IS_SQLITE:
+        return
+    with engine.begin() as conn:
+        existing = {
+            row[1] for row in conn.exec_driver_sql("PRAGMA table_info(campaign_notes)")
+        }
+        if "folder" not in existing:
+            conn.exec_driver_sql(
+                "ALTER TABLE campaign_notes ADD COLUMN folder VARCHAR(200)"
+            )
+        if "tags" not in existing:
+            conn.exec_driver_sql(
+                "ALTER TABLE campaign_notes ADD COLUMN tags JSON NOT NULL DEFAULT '[]'"
+            )
+
+
 def init_db() -> None:
     """Initialize database tables."""
     logger.info("Creating database tables")
@@ -108,4 +126,5 @@ def init_db() -> None:
 
     Base.metadata.create_all(bind=engine)
     _create_foreign_key_indexes()
+    _add_missing_columns()
     logger.info("Database tables created successfully")

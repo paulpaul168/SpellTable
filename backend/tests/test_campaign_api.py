@@ -95,6 +95,55 @@ def test_notes_crud(client, admin_headers, admin_user):
     assert response.status_code == 404
 
 
+def test_note_folder_and_tags(client, admin_headers):
+    campaign = _campaign(client, admin_headers)
+    campaign_id = campaign["id"]
+
+    response = client.post(
+        f"/campaigns/{campaign_id}/notes",
+        json={
+            "title": "Session 2",
+            "content": "Recap",
+            "folder": " Sessions ",
+            "tags": [" recap ", "npcs", ""],
+        },
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    note = response.json()
+    assert note["folder"] == "Sessions"
+    assert note["tags"] == ["recap", "npcs"]
+    note_id = note["id"]
+
+    response = client.post(
+        f"/campaigns/{campaign_id}/notes",
+        json={"title": "Uncategorized", "content": "Notes"},
+        headers=admin_headers,
+    )
+    plain = response.json()
+    assert plain["folder"] is None
+    assert plain["tags"] == []
+
+    response = client.put(
+        f"/campaigns/{campaign_id}/notes/{note_id}",
+        json={"folder": "Lore", "tags": ["session-2"]},
+        headers=admin_headers,
+    )
+    assert response.status_code == 200
+    updated = response.json()
+    assert updated["folder"] == "Lore"
+    assert updated["tags"] == ["session-2"]
+
+    response = client.put(
+        f"/campaigns/{campaign_id}/notes/{note_id}",
+        json={"folder": "", "tags": []},
+        headers=admin_headers,
+    )
+    cleared = response.json()
+    assert cleared["folder"] is None
+    assert cleared["tags"] == []
+
+
 def test_note_permission(client, admin_headers, user_headers):
     payload, headers = user_headers
     campaign = _campaign(client, admin_headers, user_ids=[payload["id"]])
