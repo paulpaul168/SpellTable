@@ -208,25 +208,8 @@ export function MonsterManagement() {
     const [nameQuery, setNameQuery] = useState('');
     const [currentPage, setCurrentPage] = useState(1);
 
-    useEffect(() => {
-        loadMonsters();
-        spellCatalogService
-            .isAvailable()
-            .then(setCatalogAvailable)
-            .catch(() => setCatalogAvailable(false));
-        monsterService.getAuroraCatalogStatus().then((s) => {
-            setAuroraAvailable(s.available);
-            if (s.available) void loadAuroraMonsters();
-        });
-        monsterService.getFc5CatalogStatus().then((s) => {
-            setFc5Available(s.available);
-            setFc5TotalCount(s.count);
-        });
-    }, []);
-
     const loadMonsters = async () => {
         try {
-            setIsLoading(true);
             const monsterList = await monsterService.getMonsters();
             setMonsters(monsterList);
         } catch {
@@ -253,6 +236,25 @@ export function MonsterManagement() {
             setAuroraLoading(false);
         }
     };
+
+    useEffect(() => {
+        void (async () => {
+            await loadMonsters();
+        })();
+        spellCatalogService
+            .isAvailable()
+            .then(setCatalogAvailable)
+            .catch(() => setCatalogAvailable(false));
+        monsterService.getAuroraCatalogStatus().then((s) => {
+            setAuroraAvailable(s.available);
+            if (s.available) void loadAuroraMonsters();
+        });
+        monsterService.getFc5CatalogStatus().then((s) => {
+            setFc5Available(s.available);
+            setFc5TotalCount(s.count);
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- catalog bootstrap runs once on mount
+    }, []);
 
     const loadFc5Monsters = async () => {
         try {
@@ -422,9 +424,14 @@ export function MonsterManagement() {
         [fc5Monsters, nameQuery]
     );
 
-    useEffect(() => {
+    const [prevFilter, setPrevFilter] = useState({ nameQuery, libraryTab });
+    if (
+        prevFilter.nameQuery !== nameQuery ||
+        prevFilter.libraryTab !== libraryTab
+    ) {
+        setPrevFilter({ nameQuery, libraryTab });
         setCurrentPage(1);
-    }, [nameQuery, libraryTab]);
+    }
 
     const totalPages = Math.max(1, Math.ceil(filteredMonsters.length / PAGE_SIZE));
     const visibleMonsters = useMemo(() => {

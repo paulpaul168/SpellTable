@@ -12,6 +12,10 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - STORAGE_ROOT=/app/storage
+      # Required: JWT signing key (see .env.example). Compose fails fast if unset.
+      - SECRET_KEY=${SECRET_KEY:?SECRET_KEY must be set - see .env.example}
+      # Optional: comma-separated allowed CORS origins (defaults to localhost:3000)
+      - CORS_ORIGINS=${CORS_ORIGINS:-}
       # ComfyUI on LAN (DGX Spark)
       - COMFYUI_BASE_URL=http://192.168.1.153:8188
     restart: unless-stopped

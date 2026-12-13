@@ -6,9 +6,9 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -55,7 +55,9 @@ class TavernOptionDefinition(Base):
     __tablename__ = "tavern_option_definitions"
 
     id = Column(Integer, primary_key=True, index=True)
-    campaign_id = Column(Integer, ForeignKey("campaigns.id"), nullable=False)
+    campaign_id = Column(
+        Integer, ForeignKey("campaigns.id"), nullable=False, index=True
+    )
     name = Column(String(200), nullable=False)
     description = Column(Text, nullable=True)
     purchase_cost_gp = Column(Integer, default=0, nullable=False)
@@ -80,9 +82,14 @@ class TavernOptionInstance(Base):
     __tablename__ = "tavern_option_instances"
 
     id = Column(Integer, primary_key=True, index=True)
-    campaign_id = Column(Integer, ForeignKey("campaigns.id"), nullable=False)
+    campaign_id = Column(
+        Integer, ForeignKey("campaigns.id"), nullable=False, index=True
+    )
     definition_id = Column(
-        Integer, ForeignKey("tavern_option_definitions.id"), nullable=False
+        Integer,
+        ForeignKey("tavern_option_definitions.id"),
+        nullable=False,
+        index=True,
     )
     status = Column(
         String(32), default=TavernInstanceStatus.PENDING_SETUP, nullable=False
@@ -102,8 +109,10 @@ class TavernLedgerEntry(Base):
     __tablename__ = "tavern_ledger_entries"
 
     id = Column(Integer, primary_key=True, index=True)
-    campaign_id = Column(Integer, ForeignKey("campaigns.id"), nullable=False)
-    settled_day = Column(Integer, nullable=False)
+    campaign_id = Column(
+        Integer, ForeignKey("campaigns.id"), nullable=False, index=True
+    )
+    settled_day = Column(Integer, nullable=False, index=True)
     payload_json = Column(JSON, nullable=False)
     net_change_gp = Column(Integer, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
@@ -112,6 +121,54 @@ class TavernLedgerEntry(Base):
 
 
 # --- Pydantic API schemas ---
+
+
+class _EffectBase(BaseModel):
+    """Strict base for effect payloads: unknown fields are typos, not data."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class TavernFixedIncomeEffect(_EffectBase):
+    kind: Literal["fixed_income_gp_per_tenday"]
+    amount: int = Field(..., ge=0)
+
+
+class TavernRecurringCostEffect(_EffectBase):
+    kind: Literal["recurring_cost_gp_per_tenday"]
+    amount: int = Field(..., ge=0)
+
+
+class TavernBusinessRollBonusEffect(_EffectBase):
+    kind: Literal["business_roll_bonus"]
+    amount: int
+
+
+class TavernValuationBonusEffect(_EffectBase):
+    kind: Literal["valuation_bonus"]
+    amount: int
+
+
+class TavernFlagEffect(_EffectBase):
+    kind: Literal["flag"]
+    key: str
+
+    @field_validator("key")
+    @classmethod
+    def key_must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("flag key must not be blank")
+        return value
+
+
+TavernEffect = Annotated[
+    TavernFixedIncomeEffect
+    | TavernRecurringCostEffect
+    | TavernBusinessRollBonusEffect
+    | TavernValuationBonusEffect
+    | TavernFlagEffect,
+    Field(discriminator="kind"),
+]
 
 
 class TavernStateResponse(BaseModel):
@@ -136,7 +193,7 @@ class TavernStateUpdate(BaseModel):
     condition: str | None = None
     situational_business_bonus: int | None = None
     treasury_gp: int | None = None
-    days_per_tenday: int | None = None
+    days_per_tenday: int | None = Field(None, ge=1)
 
 
 class TavernAdvanceDaysBody(BaseModel):
@@ -207,6 +264,10 @@ class TavernSettleTendayBody(BaseModel):
     is_profit: bool = True
     manual_adjustment_gp: int = 0
     apply: bool = False
+    force: bool = Field(
+        default=False,
+        description="Settle again even when this tenday already has a settlement.",
+    )
     use_business_table: bool = Field(
         default=False,
         description="If True, require d100_roll and effect_dice_sum (manual Nd10 total for the row).",
@@ -302,17 +363,68 @@ class TavernLedgerManualBody(BaseModel):
     note: str | None = Field(None, max_length=500)
 
 
+class TavernArtGenerateBody(BaseModel):
+    prompt: str | None = Field(
+        None,
+        max_length=1000,
+        description="Image prompt; empty falls back to the built-in tavern default.",
+    )
+
+
 class TavernBundleResponse(BaseModel):
     state: TavernStateResponse
     definitions: list[TavernOptionDefinitionResponse]
     instances: list[TavernOptionInstanceResponse]
     active_effects: TavernActiveEffectsSummary
     multipliers: dict[str, int]
+    tenday_index: int
     ledger: list[TavernLedgerEntryResponse]
 
 
+class TavernSettlementCalc(BaseModel):
+    """The arithmetic of one tenday settlement (``settle_tenday_net`` output)."""
+
+    profit_multiplier: int
+    loss_multiplier: int
+    raw_table_gp: int
+    is_profit: bool
+    business_component_gp: int
+    fixed_income_gp_per_tenday: int
+    recurring_cost_gp_per_tenday: int
+    manual_adjustment_gp: int
+    net_change_gp: int
+
+
+class TavernBusinessTableCalc(BaseModel):
+    """Business-table resolution for one settlement (manual Nd10 sum)."""
+
+    row_id: str
+    label_de: str
+    label_en: str
+    check_total: int
+    outcome: str
+    d10_count: int
+    effect_dice: str
+    effect_dice_sum_entered: int
+    raw_table_gp: int
+    is_profit: bool
+    narrative_hint: str | None = None
+
+
+class TavernSettlePreview(BaseModel):
+    """Typed shape of the settlement preview persisted into the ledger."""
+
+    settlement: TavernSettlementCalc
+    d100_roll: int | None = None
+    business_check_total: int | None = None
+    active_flags: list[str] = []
+    tenday_settlement: bool = False
+    tenday_index: int | None = None
+    business_table: TavernBusinessTableCalc | None = None
+
+
 class TavernSettleTendayResult(BaseModel):
-    preview: dict
+    preview: TavernSettlePreview
     treasury_gp_after: int | None = None
     ledger_entry: TavernLedgerEntryResponse | None = None
 

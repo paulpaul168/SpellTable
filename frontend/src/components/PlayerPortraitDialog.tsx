@@ -113,13 +113,18 @@ export function PlayerPortraitDialog({
         }
     }, []);
 
-    useEffect(() => {
+    const [prevOpen, setPrevOpen] = useState(open);
+    if (prevOpen !== open) {
+        setPrevOpen(open);
         if (!open) {
             setFolder('');
             setPortraits([]);
             setAllPortraits([]);
-            return;
         }
+    }
+
+    useEffect(() => {
+        if (!open) return;
 
         void (async () => {
             try {
@@ -155,7 +160,9 @@ export function PlayerPortraitDialog({
 
     useEffect(() => {
         if (!open || !folder) return;
-        void refreshPortraits(folder);
+        void (async () => {
+            await refreshPortraits(folder);
+        })();
     }, [folder]); // eslint-disable-line react-hooks/exhaustive-deps -- only reload when folder changes
 
     const sortedPortraits = useMemo(() => {

@@ -8,7 +8,7 @@ These API workflows target the models on the DGX Spark:
 | CLIP | `clip_l.safetensors` + `t5xxl_fp16.safetensors` |
 | VAE | `ae.safetensors` |
 
-Wan 2.1 models on the box are **video** models — battlemaps use Flux.
+Wan 2.1 models on the box are **video** models — battlemaps use Flux. Realistic AoE VFX masters are generated offline with Wan (see asset pipeline below), not via Map Library.
 
 ## Env
 
@@ -26,6 +26,19 @@ export COMFYUI_BASE_URL=http://192.168.1.153:8188
 | [`generate_fields.json`](generate_fields.json) | Prompt / negative / seed / size node map |
 | [`inpaint_api.json`](inpaint_api.json) | Region / full-map edit |
 | [`inpaint_fields.json`](inpaint_fields.json) | Prompt / mask / image node map |
+| [`wan_t2v_api.json`](wan_t2v_api.json) | Wan 2.1 text-to-video (AoE VFX asset pipeline) |
+| [`wan_t2v_fields.json`](wan_t2v_fields.json) | Prompt / size / length / unet field map |
+
+## Realistic AoE VFX (Wan)
+
+Offline only — does not go through SpellTable map routes:
+
+```bash
+python3 scripts/generate-aoe-realistic-comfy.py --effect fireball
+python3 scripts/build-aoe-effects-realistic.py --effect fireball
+```
+
+Use `--unet 14B` for higher quality, or `--all` after validating one effect. Prompts live in `scripts/aoe-realistic-prompts.json`.
 
 ## First-run tip
 

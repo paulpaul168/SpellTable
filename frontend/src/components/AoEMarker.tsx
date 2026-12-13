@@ -29,6 +29,7 @@ interface AoEMarkerProps {
         aoeSnapToGrid?: boolean;
         aoeEffectTheme?: AoEEffectTheme;
         aoeStagedReveal?: boolean;
+        aoeShowShapeOutline?: boolean;
     };
     isHighlighted?: boolean;
     containerRef?: RefObject<HTMLElement | null>;
@@ -105,6 +106,7 @@ export const AoEMarker = memo(function AoEMarker({
         gridSettings?.aoeEffectTheme ?? DEFAULT_AOE_EFFECT_THEME,
     );
     const aoeStagedReveal = gridSettings?.aoeStagedReveal === true;
+    const aoeShowShapeOutline = gridSettings?.aoeShowShapeOutline === true;
     const isHiddenFromViewer = !isAdmin && aoeStagedReveal && marker.revealed === false;
     const canTrigger =
         isAdmin && aoeStagedReveal && marker.revealed === false && onTrigger;
@@ -771,6 +773,108 @@ export const AoEMarker = memo(function AoEMarker({
         setPlayRevealAnimation(false);
     };
 
+    const renderShapeOutline = () => {
+        if (!aoeShowShapeOutline) return null;
+        const stroke = marker.color;
+        const sw = Math.max(2, Math.min(3, adjustedSizeInPixels * 0.012));
+        const outlineOpacity = Math.max(0.55, Math.min(1, marker.opacity + 0.25));
+
+        switch (marker.shape) {
+            case 'circle':
+            case 'cylinder':
+                return (
+                    <svg
+                        className="pointer-events-none absolute left-0 top-0"
+                        width={adjustedSizeInPixels}
+                        height={adjustedSizeInPixels}
+                        viewBox={`0 0 ${adjustedSizeInPixels} ${adjustedSizeInPixels}`}
+                        style={{ opacity: outlineOpacity }}
+                    >
+                        <circle
+                            cx={adjustedSizeInPixels / 2}
+                            cy={adjustedSizeInPixels / 2}
+                            r={adjustedSizeInPixels / 2 - sw}
+                            fill="none"
+                            stroke={stroke}
+                            strokeWidth={sw}
+                        />
+                        {marker.shape === 'cylinder' && (
+                            <circle
+                                cx={adjustedSizeInPixels / 2}
+                                cy={adjustedSizeInPixels / 2}
+                                r={adjustedSizeInPixels / 4}
+                                fill="none"
+                                stroke={stroke}
+                                strokeWidth={sw}
+                                strokeOpacity={0.7}
+                            />
+                        )}
+                    </svg>
+                );
+            case 'cone':
+                return (
+                    <svg
+                        className="pointer-events-none absolute left-0 top-0"
+                        width={adjustedSizeInPixels}
+                        height={adjustedSizeInPixels}
+                        viewBox={`0 0 ${adjustedSizeInPixels} ${adjustedSizeInPixels}`}
+                        style={{ opacity: outlineOpacity }}
+                    >
+                        <polygon
+                            points={`${adjustedSizeInPixels / 2},${sw} ${sw},${adjustedSizeInPixels - sw} ${adjustedSizeInPixels - sw},${adjustedSizeInPixels - sw}`}
+                            fill="none"
+                            stroke={stroke}
+                            strokeWidth={sw}
+                            strokeLinejoin="round"
+                        />
+                    </svg>
+                );
+            case 'line':
+                return (
+                    <svg
+                        className="pointer-events-none absolute left-0 top-0"
+                        width={adjustedSizeInPixels}
+                        height={effectHeight}
+                        viewBox={`0 0 ${adjustedSizeInPixels} ${effectHeight}`}
+                        style={{ opacity: outlineOpacity }}
+                    >
+                        <rect
+                            x={sw / 2}
+                            y={sw / 2}
+                            width={adjustedSizeInPixels - sw}
+                            height={effectHeight - sw}
+                            fill="none"
+                            stroke={stroke}
+                            strokeWidth={sw}
+                        />
+                    </svg>
+                );
+            case 'square':
+            case 'cube':
+                return (
+                    <svg
+                        className="pointer-events-none absolute left-0 top-0"
+                        width={adjustedSizeInPixels}
+                        height={adjustedSizeInPixels}
+                        viewBox={`0 0 ${adjustedSizeInPixels} ${adjustedSizeInPixels}`}
+                        style={{ opacity: outlineOpacity }}
+                    >
+                        <rect
+                            x={sw / 2}
+                            y={sw / 2}
+                            width={adjustedSizeInPixels - sw}
+                            height={adjustedSizeInPixels - sw}
+                            fill="none"
+                            stroke={stroke}
+                            strokeWidth={sw}
+                        />
+                    </svg>
+                );
+            default:
+                return null;
+        }
+    };
+
     const renderShape = () => {
         const showSolid =
             aoeEffectTheme === 'none' || !marker.effectId || !effectLoaded;
@@ -778,6 +882,7 @@ export const AoEMarker = memo(function AoEMarker({
             <div style={shapeBoundsStyle}>
                 {showSolid && renderSolidShape()}
                 {renderEffectSprite()}
+                {renderShapeOutline()}
             </div>
         );
     };

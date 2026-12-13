@@ -144,6 +144,8 @@ export interface Scene {
         aoeEffectTheme?: AoEEffectTheme;
         /** When true, new AoE markers stay hidden from viewers until admin triggers them. Default false. */
         aoeStagedReveal?: boolean;
+        /** When true, stroke the AoE geometry outline on top of VFX. Default false. */
+        aoeShowShapeOutline?: boolean;
         /** When true, maps cannot be moved, scaled, or rotated on the play area. Default false. */
         mapsLocked?: boolean;
         /** Max map.data.scale for wheel zoom. Default 5. */

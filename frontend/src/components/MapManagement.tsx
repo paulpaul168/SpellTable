@@ -446,6 +446,7 @@ export const MapManagement: React.FC<MapManagementProps> = ({
         folder?: string | null;
     } | null>(null);
     const [thumbCacheBust, setThumbCacheBust] = useState<Record<string, number>>({});
+    const [mapMtimes, setMapMtimes] = useState<Record<string, number>>({});
     const [comfyEnabled, setComfyEnabled] = useState(false);
     const [mapsByFolder, setMapsByFolder] = useState<Record<string, MapData[]>>({});
     const [allAvailableMaps, setAllAvailableMaps] = useState<MapData[]>([]);
@@ -514,19 +515,26 @@ export const MapManagement: React.FC<MapManagementProps> = ({
             const data = await response.json();
             const availableMaps = data.maps || [];
 
+            const mtimes: Record<string, number> = {};
             const convertedMaps: MapData[] = availableMaps.map(
-                (m: { name: string; folder?: string }) => ({
-                    name: m.name,
-                    folder: m.folder,
-                    data: {
-                        position: { x: 9, y: 16 },
-                        useGridCoordinates: true,
-                        scale: 1,
-                        rotation: 0,
-                        isHidden: true,
-                    },
-                })
+                (m: { name: string; folder?: string; mtime?: number }) => {
+                    if (typeof m.mtime === 'number') {
+                        mtimes[mapKey(m.folder, m.name)] = m.mtime;
+                    }
+                    return {
+                        name: m.name,
+                        folder: m.folder,
+                        data: {
+                            position: { x: 9, y: 16 },
+                            useGridCoordinates: true,
+                            scale: 1,
+                            rotation: 0,
+                            isHidden: true,
+                        },
+                    };
+                }
             );
+            setMapMtimes(mtimes);
 
             setAllAvailableMaps(convertedMaps);
 
@@ -571,17 +579,24 @@ export const MapManagement: React.FC<MapManagementProps> = ({
         onRefreshMaps();
     }, [loadAllMaps, loadMapFolders, onRefreshMaps]);
 
-    useEffect(() => {
+    const [prevIsOpen, setPrevIsOpen] = useState<boolean | null>(null);
+    if (prevIsOpen !== isOpen) {
+        setPrevIsOpen(isOpen);
         if (isOpen) {
             setSearchQuery('');
-            void loadAllMaps();
-            void loadMapFolders();
-            void fetchComfyStatus()
-                .then((s) => setComfyEnabled(s.enabled && s.reachable))
-                .catch(() => setComfyEnabled(false));
         } else {
             setSelectedMapKeys(new Set());
         }
+    }
+
+    useEffect(() => {
+        if (!isOpen) return;
+        void (async () => {
+            await Promise.all([loadAllMaps(), loadMapFolders()]);
+        })();
+        void fetchComfyStatus()
+            .then((s) => setComfyEnabled(s.enabled && s.reachable))
+            .catch(() => setComfyEnabled(false));
     }, [isOpen, loadAllMaps, loadMapFolders]);
 
     const query = searchQuery.trim().toLowerCase();
@@ -604,26 +619,41 @@ export const MapManagement: React.FC<MapManagementProps> = ({
         });
     }, [mapFolders, allAvailableMaps, query]);
 
-    useEffect(() => {
-        if (!query) return;
-        const toExpand = new Set<string>();
-        for (const f of filteredFolders) {
-            toExpand.add(f.path);
-            for (const a of ancestorPaths(f.path)) toExpand.add(a);
-        }
-        for (const m of allAvailableMaps) {
-            if (m.name.toLowerCase().includes(query) && m.folder) {
-                for (const a of ancestorPaths(m.folder)) toExpand.add(a);
+    const [prevExpandKey, setPrevExpandKey] = useState({
+        query,
+        folders: filteredFolders,
+        maps: allAvailableMaps,
+    });
+    if (
+        prevExpandKey.query !== query ||
+        prevExpandKey.folders !== filteredFolders ||
+        prevExpandKey.maps !== allAvailableMaps
+    ) {
+        setPrevExpandKey({
+            query,
+            folders: filteredFolders,
+            maps: allAvailableMaps,
+        });
+        if (query) {
+            const toExpand = new Set<string>();
+            for (const f of filteredFolders) {
+                toExpand.add(f.path);
+                for (const a of ancestorPaths(f.path)) toExpand.add(a);
+            }
+            for (const m of allAvailableMaps) {
+                if (m.name.toLowerCase().includes(query) && m.folder) {
+                    for (const a of ancestorPaths(m.folder)) toExpand.add(a);
+                }
+            }
+            if (toExpand.size > 0) {
+                setExpandedFolders((prev) => {
+                    const next = new Set(prev);
+                    toExpand.forEach((p) => next.add(p));
+                    return next;
+                });
             }
         }
-        if (toExpand.size > 0) {
-            setExpandedFolders((prev) => {
-                const next = new Set(prev);
-                toExpand.forEach((p) => next.add(p));
-                return next;
-            });
-        }
-    }, [query, filteredFolders, allAvailableMaps]);
+    }
 
     // When a folder has no maps of its own (only subfolders), preview nested maps instead
     const folderHasOnlySubfolders = useMemo(() => {
@@ -1257,7 +1287,10 @@ export const MapManagement: React.FC<MapManagementProps> = ({
                                                                   })
                                                             : undefined
                                                     }
-                                                    thumbCacheBust={thumbCacheBust[mapKeyOf(map)]}
+                                                    thumbCacheBust={
+                                                        thumbCacheBust[mapKeyOf(map)] ??
+                                                        mapMtimes[mapKeyOf(map)]
+                                                    }
                                                 />
                                             ))}
                                         </div>

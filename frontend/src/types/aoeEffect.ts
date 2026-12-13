@@ -1,4 +1,4 @@
-export type AoEEffectBlendMode = 'normal' | 'screen' | 'plus-lighter';
+export type AoEEffectBlendMode = 'normal' | 'screen' | 'plus-lighter' | 'multiply';
 
 export type AoEEffectTheme = 'pixel' | 'realistic' | 'none';
 

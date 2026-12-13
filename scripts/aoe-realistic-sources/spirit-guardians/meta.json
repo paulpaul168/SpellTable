@@ -1,0 +1,17 @@
+{
+  "sourceUrl": "comfyui-wan-2.1",
+  "sourceTitle": "AI-generated Wan 2.1 T2V (wan2.1_t2v_1.3B_fp16.safetensors)",
+  "license": "AI-generated (Wan 2.1)",
+  "prompt": "isolated swirling spectral spirit guardians aura VFX, ethereal purple-white ghostly energy ring orbiting center, pure black void background, seamless looping swirl",
+  "negative": "scenery, landscape, people, characters, text, watermark, logo, gray floor, letterboxing, camera move, shaky cam, blurry, low quality, white background, studio backdrop",
+  "seed": 264972408,
+  "model": "wan2.1_t2v_1.3B_fp16.safetensors",
+  "width": 720,
+  "height": 720,
+  "length": 49,
+  "fps": 16.0,
+  "fit": "ball",
+  "blendMode": "screen",
+  "loop": true,
+  "zoom": 1.8
+}

@@ -1,0 +1,18 @@
+{
+  "sourceUrl": "comfyui-wan-2.1",
+  "sourceTitle": "AI-generated Wan 2.1 T2V (wan2.1_t2v_1.3B_fp16.safetensors)",
+  "license": "AI-generated (Wan 2.1)",
+  "prompt": "orthographic top-down bird's eye view looking straight down, dense hypnotic purple indigo vortex completely filling a circular disk like a swirling galaxy of magical darkness, bright visible magenta purple spiral arms and concentric hypnotic rings filling the center and whole area, mid-tone luminous purple smoke throughout not empty black hole, not hollow ring, pure black only outside the circle, seamless looping hypnotic swirl",
+  "negative": "side view, profile view, eye-level camera, looking sideways, horizon line, ground plane edge, vertical flame rising upward like a torch, standing billboard fire, 3/4 perspective, tilted camera, scenery, landscape, people, characters, text, watermark, logo, gray floor, letterboxing, camera move, shaky cam, blurry, low quality, white background, studio backdrop, static image, still photograph, frozen pose, motionless, no movement",
+  "seed": 1798755358,
+  "model": "wan2.1_t2v_1.3B_fp16.safetensors",
+  "width": 720,
+  "height": 720,
+  "length": 49,
+  "fps": 16.0,
+  "fit": "ball",
+  "blendMode": "multiply",
+  "loop": true,
+  "zoom": 1.4,
+  "processNote": "Hypnotic purple core fill; encode opaque (no colorkey); multiply blend"
+}

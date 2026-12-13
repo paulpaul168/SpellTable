@@ -11,11 +11,15 @@ from __future__ import annotations
 
 import os
 import re
+import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 
 from loguru import logger
+
+_DIR_TOKEN_TTL = 5.0
+_dir_token_cache: dict[Path, tuple[float, str]] = {}
 
 
 @dataclass(frozen=True)
@@ -101,14 +105,20 @@ class AuroraSpellCatalogService:
 
     @staticmethod
     def _dir_token(root: Path) -> str:
+        now = time.monotonic()
+        cached = _dir_token_cache.get(root)
+        if cached is not None and now - cached[0] < _DIR_TOKEN_TTL:
+            return cached[1]
         try:
             newest = max(
                 (p.stat().st_mtime for p in root.rglob("*.xml")),
                 default=0.0,
             )
-            return f"{root}:{newest}"
+            token = f"{root}:{newest}"
         except OSError:
-            return str(root)
+            token = str(root)
+        _dir_token_cache[root] = (now, token)
+        return token
 
     def list_spells(self, query: str | None = None) -> list[SpellCatalogEntry] | None:
         if not self._refresh_if_needed() or self._entries is None:

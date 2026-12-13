@@ -1,0 +1,18 @@
+{
+  "sourceUrl": "comfyui-wan-2.1",
+  "sourceTitle": "AI-generated Wan 2.1 T2V (wan2.1_t2v_1.3B_fp16.safetensors)",
+  "license": "AI-generated (Wan 2.1)",
+  "prompt": "orthographic top-down bird's eye view looking straight down, flat 2D filled isosceles triangle of bright orange yellow fire on pure black, sharp apex tip exactly touching the top center edge of the frame, wide base spanning the entire bottom edge, dense continuous flames filling the whole triangle from frame one with no fade-in no empty gaps, no 3D depth, no standing torch flames, seamless loop",
+  "negative": "side view, profile view, eye-level camera, looking sideways, horizon line, ground plane edge, vertical flame rising upward like a torch, standing billboard fire, 3/4 perspective, tilted camera, scenery, landscape, people, characters, text, watermark, logo, gray floor, letterboxing, camera move, shaky cam, blurry, low quality, white background, studio backdrop, static image, still photograph, frozen pose, motionless, no movement",
+  "seed": 2007777650,
+  "model": "wan2.1_t2v_1.3B_fp16.safetensors",
+  "width": 720,
+  "height": 720,
+  "length": 49,
+  "fps": 16.0,
+  "fit": "cone",
+  "blendMode": "screen",
+  "loop": true,
+  "scale": 1.4,
+  "processNote": "Cropped top inset so apex touches frame top"
+}

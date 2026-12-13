@@ -95,7 +95,7 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
     const showCurrentPlayer = scene.showCurrentPlayer ?? true;
     const showMapStage = !showCurrentPlayer && !handout?.path;
 
-    const entries = scene.initiativeOrder ?? [];
+    const entries = useMemo(() => scene.initiativeOrder ?? [], [scene.initiativeOrder]);
     const currentEntry = useMemo(
         () => entries.find((e) => e.isCurrentTurn && !e.isKilled),
         [entries]
@@ -115,21 +115,14 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
         return () => document.removeEventListener('fullscreenchange', onFs);
     }, []);
 
-    // Clear focus when that combatant leaves the order or is hidden from players
-    useEffect(() => {
-        if (!focusedId) return;
+    // Clear focus when that combatant leaves the order, is hidden from players,
+    // or the hub is blanked
+    if (focusedId) {
         const focused = entries.find((e) => e.id === focusedId);
-        if (!focused || focused.hiddenFromPlayers) {
+        if (!showCurrentPlayer || !focused || focused.hiddenFromPlayers) {
             setFocusedId(null);
         }
-    }, [entries, focusedId]);
-
-    // Drop combatant focus when hub is blanked
-    useEffect(() => {
-        if (!showCurrentPlayer) {
-            setFocusedId(null);
-        }
-    }, [showCurrentPlayer]);
+    }
 
     const toggleFullscreen = useCallback(async () => {
         try {

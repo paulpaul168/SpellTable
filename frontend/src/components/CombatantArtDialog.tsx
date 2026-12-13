@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
     Dialog,
     DialogContent,
@@ -45,19 +45,31 @@ export function CombatantArtDialog({
     monsterName,
     onApplied,
 }: CombatantArtDialogProps) {
-    const [name, setName] = useState(initialName);
+    const [name, setName] = useState(() =>
+        displayMonsterName(monsterName, initialName)
+    );
     const [previewPath, setPreviewPath] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
 
-    useEffect(() => {
+    const [prevInit, setPrevInit] = useState({
+        open,
+        initialName,
+        monsterName,
+    });
+    if (
+        prevInit.open !== open ||
+        prevInit.initialName !== initialName ||
+        prevInit.monsterName !== monsterName
+    ) {
+        setPrevInit({ open, initialName, monsterName });
         if (!open) {
             setPreviewPath(null);
             setBusy(false);
-            return;
+        } else {
+            setName(displayMonsterName(monsterName, initialName));
+            setPreviewPath(null);
         }
-        setName(displayMonsterName(monsterName, initialName));
-        setPreviewPath(null);
-    }, [open, initialName, monsterName]);
+    }
 
     const handlePreview = async () => {
         const trimmed = name.trim();

@@ -1,0 +1,17 @@
+{
+  "sourceUrl": "comfyui-wan-2.1",
+  "sourceTitle": "AI-generated Wan 2.1 T2V (wan2.1_t2v_1.3B_fp16.safetensors)",
+  "license": "AI-generated (Wan 2.1)",
+  "prompt": "orthographic top-down bird's eye view looking straight down onto a storm cloud, dark grey circular thundercloud filling the area, occasional single bright blue-white lightning bolts flashing within and through the cloud as seen from above, sparse individual strikes not a continuous ring, volumetric cloud with lightning flashes, pure black void outside the cloud circle, seamless looping storm",
+  "negative": "side view, profile view, eye-level camera, looking sideways, horizon line, ground plane edge, vertical flame rising upward like a torch, standing billboard fire, 3/4 perspective, tilted camera, scenery, landscape, people, characters, text, watermark, logo, gray floor, letterboxing, camera move, shaky cam, blurry, low quality, white background, studio backdrop",
+  "seed": 42,
+  "model": "wan2.1_t2v_1.3B_fp16.safetensors",
+  "width": 720,
+  "height": 720,
+  "length": 49,
+  "fps": 16.0,
+  "fit": "ball",
+  "blendMode": "screen",
+  "loop": true,
+  "zoom": 1.6
+}

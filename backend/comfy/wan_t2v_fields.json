@@ -1,0 +1,12 @@
+{
+  "prompt": { "node": "6", "field": "text" },
+  "negative": { "node": "7", "field": "text" },
+  "seed": { "node": "3", "field": "seed" },
+  "width": { "node": "50", "field": "width" },
+  "height": { "node": "50", "field": "height" },
+  "length": { "node": "50", "field": "length" },
+  "unet_name": { "node": "12", "field": "unet_name" },
+  "fps": { "node": "60", "field": "fps" },
+  "steps": { "node": "3", "field": "steps" },
+  "cfg": { "node": "3", "field": "cfg" }
+}

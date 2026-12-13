@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, type RefObject } from 'react';
+import React, { useEffect, useMemo, useState, type RefObject } from 'react';
 import type { Scene } from '@/types/map';
 import { Map } from '@/components/Map';
 import { InitiativeIndicator } from '@/components/InitiativeIndicator';
@@ -14,6 +14,10 @@ import { playAreaLayerZIndex } from '@/utils/playAreaLayers';
 import { computeTurnMovementTrail, getLiveMovementPreviewPoint } from '@/utils/turnMovementTrail';
 import { mapKeyOf } from '@/utils/mapUrls';
 import { mapsByKeyMap, resolveWorldTransform } from '@/utils/mapParenting';
+
+// Stable no-op handlers: viewer mode passes these to memoized children so a
+// parent re-render does not invalidate their props.
+const NOOP = (): void => {};
 
 export interface ViewerPlayAreaProps {
     scene: Scene;
@@ -39,7 +43,17 @@ export function ViewerPlayArea({
     const currentTurnEntry = scene.initiativeOrder.find(
         (entry) => entry.isCurrentTurn && !entry.isKilled
     );
-    const movementPath = currentTurnEntry?.turnMovementPath ?? [];
+    const movementPath = useMemo(
+        () => currentTurnEntry?.turnMovementPath ?? [],
+        [currentTurnEntry?.turnMovementPath]
+    );
+    const [playAreaEl, setPlayAreaEl] = useState<HTMLElement | null>(null);
+    useEffect(() => {
+        const raf = requestAnimationFrame(() =>
+            setPlayAreaEl(playAreaRef.current)
+        );
+        return () => cancelAnimationFrame(raf);
+    }, [playAreaRef]);
     const showMovementTrail =
         scene.gridSettings.showMovementTrailToPlayers !== false &&
         !currentTurnEntry?.hiddenFromPlayers &&
@@ -52,7 +66,7 @@ export function ViewerPlayArea({
         return getLiveMovementPreviewPoint(
             movementPath,
             currentTurnEntry?.mapPosition,
-            playAreaRef.current,
+            playAreaEl,
             scene.gridSettings.gridCellsX ?? 25,
             scene.gridSettings.gridCellsY ?? 13
         );
@@ -62,7 +76,7 @@ export function ViewerPlayArea({
         showMovementTrail,
         scene.gridSettings.gridCellsX,
         scene.gridSettings.gridCellsY,
-        playAreaRef,
+        playAreaEl,
     ]);
 
     const movementTrail = useMemo(() => {
@@ -73,7 +87,7 @@ export function ViewerPlayArea({
             path: movementPath,
             previewPoint: movementPreviewPoint,
             gridSettings: scene.gridSettings,
-            containerRef: playAreaRef.current,
+            containerRef: playAreaEl,
             entry: currentTurnEntry,
         });
     }, [
@@ -82,7 +96,7 @@ export function ViewerPlayArea({
         scene.gridSettings,
         currentTurnEntry,
         showMovementTrail,
-        playAreaRef,
+        playAreaEl,
     ]);
 
     const hasMaps = Boolean(scene.maps?.length);
@@ -107,7 +121,7 @@ export function ViewerPlayArea({
                 </div>
             )}
 
-            <div className="absolute inset-0">
+            <div className="absolute inset-0 pointer-events-none">
                 {scene.maps &&
                     (() => {
                         const byKey = mapsByKeyMap(scene.maps);
@@ -133,7 +147,7 @@ export function ViewerPlayArea({
                                             mapKeyOf(map) === scene.activeMapId ||
                                             map.name === scene.activeMapId
                                         }
-                                        onUpdate={() => {}}
+                                        onUpdate={NOOP}
                                         isViewerMode={true}
                                         zIndex={(scene.maps?.length || 0) - index}
                                         scale={displayScale}
@@ -152,7 +166,7 @@ export function ViewerPlayArea({
             />
 
             <div
-                className="absolute inset-0"
+                className="absolute inset-0 pointer-events-none"
                 style={{ zIndex: playAreaLayerZIndex(scene.maps?.length ?? 0, 'aoe') }}
             >
                 {scene.aoeMarkers?.map((marker) => (
@@ -162,8 +176,8 @@ export function ViewerPlayArea({
                         gridSize={scene.gridSettings.gridSize}
                         isActive={false}
                         isAdmin={false}
-                        onUpdate={() => {}}
-                        onDelete={() => {}}
+                        onUpdate={NOOP}
+                        onDelete={NOOP}
                         scale={displayScale}
                         gridSettings={scene.gridSettings}
                         isHighlighted={marker.id === highlightedMarkerId}
@@ -173,7 +187,7 @@ export function ViewerPlayArea({
             </div>
 
             <div
-                className="absolute inset-0"
+                className="absolute inset-0 pointer-events-none"
                 style={{ zIndex: playAreaLayerZIndex(scene.maps?.length ?? 0, 'fog') }}
             >
                 {scene.fogOfWar?.map((fog) => (
@@ -184,8 +198,8 @@ export function ViewerPlayArea({
                         isActive={false}
                         isAdmin={false}
                         isViewerMode={true}
-                        onUpdate={() => {}}
-                        onDelete={() => {}}
+                        onUpdate={NOOP}
+                        onDelete={NOOP}
                         scale={displayScale}
                         gridSettings={scene.gridSettings}
                     />
@@ -209,7 +223,7 @@ export function ViewerPlayArea({
                             key={entry.id}
                             entry={entry}
                             isAdmin={false}
-                            onUpdate={() => {}}
+                            onUpdate={NOOP}
                             containerRef={playAreaRef}
                             gridSettings={scene.gridSettings}
                             defaultTokenFootprint={

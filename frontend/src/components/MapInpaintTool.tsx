@@ -72,12 +72,17 @@ export const MapInpaintTool: React.FC<MapInpaintToolProps> = ({
         setTargetMap(null);
     };
 
-    React.useEffect(() => {
+    const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
+    if (prevIsOpen !== isOpen) {
+        setPrevIsOpen(isOpen);
         if (!isOpen) {
             setPoints([]);
             setTargetMap(null);
-            return;
         }
+    }
+
+    React.useEffect(() => {
+        if (!isOpen) return;
         let cancelled = false;
         (async () => {
             const next = new Map<string, MapPixelSize>();
@@ -342,6 +347,7 @@ export const MapInpaintTool: React.FC<MapInpaintToolProps> = ({
     if (!isOpen) return null;
 
     const overlay =
+        // eslint-disable-next-line react-hooks/refs -- portal target and mask geometry read the play area node during render while the tool is open
         pathD && playAreaRef.current
             ? createPortal(
                   <svg
@@ -365,6 +371,7 @@ export const MapInpaintTool: React.FC<MapInpaintToolProps> = ({
                           />
                       ))}
                   </svg>,
+                  // eslint-disable-next-line react-hooks/refs -- portal target read during render while the tool is open
                   playAreaRef.current
               )
             : null;

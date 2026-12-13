@@ -56,7 +56,6 @@ export const CombatantToken = memo(function CombatantToken({
     locatePulseId,
 }: CombatantTokenProps) {
     const mapPosition = entry.mapPosition;
-    if (!mapPosition) return null;
 
     const [isDragging, setIsDragging] = useState(false);
     const [tokenDiameter, setTokenDiameter] = useState(48);
@@ -96,6 +95,7 @@ export const CombatantToken = memo(function CombatantToken({
     }, [footprint, getContainerRect, gridCellsX, gridCellsY]);
 
     const calculatePosition = useCallback(() => {
+        if (!mapPosition) return { x: 0, y: 0 };
         const containerRect = getContainerRect();
         return tokenMapPositionToDisplayPixels(
             mapPosition,
@@ -380,6 +380,7 @@ export const CombatantToken = memo(function CombatantToken({
             ? COMBATANT_TOKEN_Z_INDEX.highlighted
             : COMBATANT_TOKEN_Z_INDEX.default;
 
+    if (!mapPosition) return null;
     if (!isAdmin && entry.hiddenFromPlayers) return null;
 
     return (

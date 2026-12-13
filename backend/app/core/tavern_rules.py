@@ -54,6 +54,12 @@ def normalize_condition(raw: str) -> str:
     return raw.strip().lower()
 
 
+def tenday_index_for_day(current_day: int, days_per_tenday: int) -> int:
+    """0-based tenday index that contains ``current_day``."""
+    dpt = days_per_tenday if days_per_tenday > 0 else 10
+    return current_day // dpt
+
+
 def multipliers_for_condition(condition: str) -> tuple[int, int]:
     key = normalize_condition(condition)
     if key not in CONDITION_MULTIPLIERS:

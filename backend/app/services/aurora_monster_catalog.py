@@ -14,6 +14,7 @@ from __future__ import annotations
 import html
 import os
 import re
+import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,6 +43,10 @@ _SKILL_RE = re.compile(
     r"([A-Za-z][A-Za-z' ]+?)\s*([+-]\d+)",
 )
 _CHALLENGE_RE = re.compile(r"^\s*(\d+)(?:\s*/\s*(\d+))?\s*$")
+
+
+_DIR_TOKEN_TTL = 5.0
+_dir_token_cache: dict[Path, tuple[float, str]] = {}
 
 
 @dataclass(frozen=True)
@@ -87,14 +92,20 @@ class AuroraMonsterCatalogService:
         return self.configured_root() is not None
 
     def _dir_token(self, root: Path) -> str:
+        now = time.monotonic()
+        cached = _dir_token_cache.get(root)
+        if cached is not None and now - cached[0] < _DIR_TOKEN_TTL:
+            return cached[1]
         try:
             newest = max(
                 (p.stat().st_mtime for p in root.rglob("*.xml")),
                 default=0.0,
             )
-            return f"{root}:{newest}"
+            token = f"{root}:{newest}"
         except OSError:
-            return str(root)
+            token = str(root)
+        _dir_token_cache[root] = (now, token)
+        return token
 
     def _refresh_if_needed(self) -> bool:
         root = self.configured_root()

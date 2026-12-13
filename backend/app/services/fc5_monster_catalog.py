@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
@@ -62,6 +63,10 @@ _PREFERRED_FILES = (
 )
 
 
+_DIR_TOKEN_TTL = 5.0
+_dir_token_cache: dict[Path, tuple[float, str]] = {}
+
+
 @dataclass(frozen=True)
 class Fc5CreatureSummary:
     id: str
@@ -104,14 +109,20 @@ class Fc5MonsterCatalogService:
         return self.configured_root() is not None
 
     def _dir_token(self, root: Path) -> str:
+        now = time.monotonic()
+        cached = _dir_token_cache.get(root)
+        if cached is not None and now - cached[0] < _DIR_TOKEN_TTL:
+            return cached[1]
         try:
             newest = max(
                 (p.stat().st_mtime for p in root.glob("*.xml")),
                 default=0.0,
             )
-            return f"{root}:{newest}"
+            token = f"{root}:{newest}"
         except OSError:
-            return str(root)
+            token = str(root)
+        _dir_token_cache[root] = (now, token)
+        return token
 
     def _xml_files(self, root: Path) -> list[Path]:
         preferred = [
@@ -216,7 +227,7 @@ class Fc5MonsterCatalogService:
                     if not name:
                         el.clear()
                         continue
-                    base_slug = self._slugify(name)
+                    base_slug = self.slugify(name)
                     n = slug_counts.get(base_slug, 0) + 1
                     slug_counts[base_slug] = n
                     creature_id = base_slug if n == 1 else f"{base_slug}--{n}"
@@ -445,7 +456,7 @@ class Fc5MonsterCatalogService:
         return out
 
     @staticmethod
-    def _slugify(name: str) -> str:
+    def slugify(name: str) -> str:
         slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
         return slug or "creature"
 

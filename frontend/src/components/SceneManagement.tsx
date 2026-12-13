@@ -415,9 +415,14 @@ function SceneImagesPanel({
     const [imageToDelete, setImageToDelete] = useState<SceneImage | null>(null);
     const canManage = Boolean(scene.id && scene.id !== 'default');
 
-    useEffect(() => {
+    const [prevScene, setPrevScene] = useState({
+        id: scene.id,
+        images: scene.images,
+    });
+    if (prevScene.id !== scene.id || prevScene.images !== scene.images) {
+        setPrevScene({ id: scene.id, images: scene.images });
         setImages(scene.images || []);
-    }, [scene.id, scene.images]);
+    }
 
     const handleUpload = async (file: File) => {
         if (!canManage) return;
@@ -634,12 +639,28 @@ export const SceneManagement: React.FC<SceneManagementProps> = ({
         }
     }, [toast]);
 
+    const [prevOpenScene, setPrevOpenScene] = useState<{
+        isOpen: boolean;
+        folder: string | undefined;
+    } | null>(null);
+    if (
+        prevOpenScene === null ||
+        prevOpenScene.isOpen !== isOpen ||
+        prevOpenScene.folder !== currentScene.folder
+    ) {
+        setPrevOpenScene({ isOpen, folder: currentScene.folder });
+        if (isOpen) {
+            setSearchQuery('');
+            setExpandedFolders(new Set(ancestorPaths(currentScene.folder)));
+        }
+    }
+
     useEffect(() => {
         if (!isOpen) return;
-        void loadScenes();
-        setSearchQuery('');
-        setExpandedFolders(new Set(ancestorPaths(currentScene.folder)));
-    }, [isOpen, currentScene.folder, loadScenes]);
+        void (async () => {
+            await loadScenes();
+        })();
+    }, [isOpen, loadScenes]);
 
     const query = searchQuery.trim().toLowerCase();
 
@@ -666,24 +687,39 @@ export const SceneManagement: React.FC<SceneManagementProps> = ({
         return scenes.filter((s) => s.name.toLowerCase().includes(query));
     }, [scenes, query]);
 
-    useEffect(() => {
-        if (!query) return;
-        setExpandedFolders((prev) => {
-            const next = new Set(prev);
-            for (const scene of filteredScenes) {
-                for (const path of ancestorPaths(scene.folder)) {
-                    next.add(path);
-                }
-            }
-            for (const folder of filteredFolders) {
-                next.add(folder.path);
-                for (const path of ancestorPaths(folder.parent)) {
-                    next.add(path);
-                }
-            }
-            return next;
+    const [prevExpandKey, setPrevExpandKey] = useState({
+        query,
+        scenes: filteredScenes,
+        folders: filteredFolders,
+    });
+    if (
+        prevExpandKey.query !== query ||
+        prevExpandKey.scenes !== filteredScenes ||
+        prevExpandKey.folders !== filteredFolders
+    ) {
+        setPrevExpandKey({
+            query,
+            scenes: filteredScenes,
+            folders: filteredFolders,
         });
-    }, [query, filteredScenes, filteredFolders]);
+        if (query) {
+            setExpandedFolders((prev) => {
+                const next = new Set(prev);
+                for (const scene of filteredScenes) {
+                    for (const path of ancestorPaths(scene.folder)) {
+                        next.add(path);
+                    }
+                }
+                for (const folder of filteredFolders) {
+                    next.add(folder.path);
+                    for (const path of ancestorPaths(folder.parent)) {
+                        next.add(path);
+                    }
+                }
+                return next;
+            });
+        }
+    }
 
     const handleCreateFolder = async () => {
         try {

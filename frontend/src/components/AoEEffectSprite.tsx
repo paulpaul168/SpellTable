@@ -106,7 +106,9 @@ export const AoEEffectSprite: React.FC<AoEEffectSpriteProps> = ({
 }) => {
     const [meta, setMeta] = useState<AoEEffectMeta | null>(null);
     const onMetaLoadedRef = useRef(onMetaLoaded);
-    onMetaLoadedRef.current = onMetaLoaded;
+    useEffect(() => {
+        onMetaLoadedRef.current = onMetaLoaded;
+    }, [onMetaLoaded]);
 
     useEffect(() => {
         let cancelled = false;

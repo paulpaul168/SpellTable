@@ -12,9 +12,9 @@ from sqlalchemy.orm import Session
 
 from ..models.user import TokenData, User, UserRole
 from .database import get_db
+from .settings import SECRET_KEY
 
 # Security configuration
-SECRET_KEY = "your-secret-key-here-change-in-production"  # Change this in production!
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 10080  # 7 days (7 * 24 * 60 = 10080 minutes)
 

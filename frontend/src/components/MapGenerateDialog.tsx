@@ -120,7 +120,9 @@ export const MapGenerateDialog: React.FC<MapGenerateDialogProps> = ({
     const [confirmIntent, setConfirmIntent] = useState<'discard' | 'done'>('discard');
     const abortRef = useRef<AbortController | null>(null);
     const versionsRef = useRef<SessionVersion[]>([]);
-    versionsRef.current = versions;
+    useEffect(() => {
+        versionsRef.current = versions;
+    }, [versions]);
 
     const editingExisting = Boolean(sourceMap?.name);
     const selected = versions.find((v) => v.id === selectedId) ?? null;
@@ -157,64 +159,68 @@ export const MapGenerateDialog: React.FC<MapGenerateDialogProps> = ({
 
     useEffect(() => {
         if (!isOpen) {
-            clearSession();
-            endBusy();
+            void (async () => {
+                clearSession();
+                endBusy();
+            })();
             return;
         }
 
-        try {
-            const raw = localStorage.getItem(STORAGE_KEY);
-            if (raw) {
-                const saved = JSON.parse(raw) as { prompt?: string; negative?: string };
-                if (saved.prompt && !sourceMap) setPrompt(saved.prompt);
-                if (saved.negative != null) setNegative(saved.negative);
-            }
-        } catch {
-            /* ignore */
-        }
-
         let cancelled = false;
-        const folder = sourceMap?.folder ?? targetFolder ?? null;
-        setWorkingFolder(folder);
-
-        if (sourceMap?.name) {
-            setWorkingFilename(sourceMap.name);
-            setMode('refine');
-            setPrompt((prev) => prev || 'top-down battlemap, improve detail, keep layout');
-            (async () => {
-                try {
-                    const blob = await fetchMapBlob(sourceMap.folder, sourceMap.name);
-                    if (cancelled) return;
-                    const blobUrl = URL.createObjectURL(blob);
-                    const original: SessionVersion = {
-                        id: newVersionId(),
-                        prompt: '(original)',
-                        mode: 'original',
-                        blob,
-                        blobUrl,
-                        filename: sourceMap.name,
-                        folder: sourceMap.folder || '',
-                    };
-                    setVersions([original]);
-                    setSelectedId(original.id);
-                    setLastWrittenId(original.id);
-                } catch (e) {
-                    if (!cancelled) {
-                        toast({
-                            title: 'Could not load map',
-                            description: e instanceof Error ? e.message : 'Unknown error',
-                            variant: 'destructive',
-                        });
-                    }
+        void (async () => {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const saved = JSON.parse(raw) as { prompt?: string; negative?: string };
+                    if (saved.prompt && !sourceMap) setPrompt(saved.prompt);
+                    if (saved.negative != null) setNegative(saved.negative);
                 }
-            })();
-        } else {
-            setWorkingFilename(null);
-            setMode('new');
-            setVersions([]);
-            setSelectedId(null);
-            setLastWrittenId(null);
-        }
+            } catch {
+                /* ignore */
+            }
+
+            const folder = sourceMap?.folder ?? targetFolder ?? null;
+            setWorkingFolder(folder);
+
+            if (sourceMap?.name) {
+                setWorkingFilename(sourceMap.name);
+                setMode('refine');
+                setPrompt((prev) => prev || 'top-down battlemap, improve detail, keep layout');
+                (async () => {
+                    try {
+                        const blob = await fetchMapBlob(sourceMap.folder, sourceMap.name);
+                        if (cancelled) return;
+                        const blobUrl = URL.createObjectURL(blob);
+                        const original: SessionVersion = {
+                            id: newVersionId(),
+                            prompt: '(original)',
+                            mode: 'original',
+                            blob,
+                            blobUrl,
+                            filename: sourceMap.name,
+                            folder: sourceMap.folder || '',
+                        };
+                        setVersions([original]);
+                        setSelectedId(original.id);
+                        setLastWrittenId(original.id);
+                    } catch (e) {
+                        if (!cancelled) {
+                            toast({
+                                title: 'Could not load map',
+                                description: e instanceof Error ? e.message : 'Unknown error',
+                                variant: 'destructive',
+                            });
+                        }
+                    }
+                })();
+            } else {
+                setWorkingFilename(null);
+                setMode('new');
+                setVersions([]);
+                setSelectedId(null);
+                setLastWrittenId(null);
+            }
+        })();
 
         return () => {
             cancelled = true;

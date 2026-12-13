@@ -1,0 +1,16 @@
+{
+  "sourceUrl": "comfyui-wan-2.1",
+  "sourceTitle": "AI-generated Wan 2.1 T2V (wan2.1_t2v_1.3B_fp16.safetensors)",
+  "license": "AI-generated (Wan 2.1)",
+  "prompt": "orthographic top-down bird's eye view looking straight down onto a battlemap, flat 2D thick horizontal band of orange yellow fire across the middle of the frame from left to right like a burning trench seen from above, rectangular strip of flames on pure black, no diagonal beam, no tall vertical wall of flames, seamless looping",
+  "negative": "side view, profile view, eye-level camera, looking sideways, horizon line, ground plane edge, vertical flame rising upward like a torch, standing billboard fire, 3/4 perspective, tilted camera, scenery, landscape, people, characters, text, watermark, logo, gray floor, letterboxing, camera move, shaky cam, blurry, low quality, white background, studio backdrop",
+  "seed": 11574,
+  "model": "wan2.1_t2v_1.3B_fp16.safetensors",
+  "width": 832,
+  "height": 480,
+  "length": 49,
+  "fps": 16.0,
+  "fit": "line-fill",
+  "blendMode": "screen",
+  "loop": true
+}

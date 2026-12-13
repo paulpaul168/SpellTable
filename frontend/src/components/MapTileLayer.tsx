@@ -12,6 +12,13 @@ export interface MapTileMeta {
     overview?: string;
     path: string;
     ready?: boolean;
+    /** Source file mtime. Changes the tile URL after a same-name replace. */
+    sourceMtime?: number;
+}
+
+function withCacheRev(url: string, rev?: number): string {
+    if (rev == null) return url;
+    return `${url}${url.includes('?') ? '&' : '?'}v=${rev}`;
 }
 
 interface MapTileLayerProps {
@@ -196,6 +203,11 @@ export const MapTileLayer = memo(function MapTileLayer({
     const [visibleTiles, setVisibleTiles] = useState<VisibleTile[]>([]);
     const [viewport, setViewport] = useState({ w: 0, h: 0 });
     const recomputeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const tileUrl = useCallback(
+        (z: number, x: number, y: number) =>
+            withCacheRev(urls.tile(z, x, y), meta?.sourceMtime),
+        [urls, meta?.sourceMtime],
+    );
 
     useEffect(() => {
         let cancelled = false;
@@ -264,10 +276,10 @@ export const MapTileLayer = memo(function MapTileLayer({
             rotationDeg,
             viewport.w,
             viewport.h,
-            urls.tile,
+            tileUrl,
         );
         setVisibleTiles(next);
-    }, [meta, viewport, effectiveScale, offsetX, offsetY, rotationDeg, urls.tile]);
+    }, [meta, viewport, effectiveScale, offsetX, offsetY, rotationDeg, tileUrl]);
 
     useEffect(() => {
         if (recomputeTimer.current) {
@@ -285,6 +297,7 @@ export const MapTileLayer = memo(function MapTileLayer({
 
     if (tilesFailed) {
         return (
+            // eslint-disable-next-line @next/next/no-img-element -- dynamic map image URL; next/image cannot optimize these sources
             <img
                 src={urls.original}
                 alt={alt}
@@ -315,8 +328,9 @@ export const MapTileLayer = memo(function MapTileLayer({
                 overflow: 'hidden',
             }}
         >
+            {/* eslint-disable-next-line @next/next/no-img-element -- dynamically positioned map image; next/image cannot replicate the tile layout */}
             <img
-                src={urls.overview}
+                src={withCacheRev(urls.overview, meta.sourceMtime)}
                 alt=""
                 aria-hidden
                 className="absolute inset-0 max-w-none pointer-events-none"
@@ -336,6 +350,7 @@ export const MapTileLayer = memo(function MapTileLayer({
                 onDragStart={(e) => e.preventDefault()}
             />
             {visibleTiles.map((tile) => (
+                // eslint-disable-next-line @next/next/no-img-element -- dynamically positioned map tiles; next/image cannot replicate the tile layout
                 <img
                     key={tile.key}
                     src={tile.url}

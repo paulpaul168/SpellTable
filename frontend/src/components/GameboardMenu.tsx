@@ -85,24 +85,30 @@ export const GameboardMenu: React.FC<GameboardMenuProps> = ({
     const [isShaking, setIsShaking] = useState(false);
     const [justActivatedMarker, setJustActivatedMarker] = useState(false);
     const [justActivatedMeasure, setJustActivatedMeasure] = useState(false);
-    const [layoutTick, setLayoutTick] = useState(0);
-
     const menuRef = useRef<HTMLDivElement>(null);
 
-    useEffect(() => {
-        const handleResize = () => setLayoutTick((n) => n + 1);
-        window.addEventListener('resize', handleResize);
-        return () => window.removeEventListener('resize', handleResize);
-    }, []);
-
-    useEffect(() => {
-        setLayoutTick((n) => n + 1);
-    }, [playAreaRef]);
-
-    const playAreaRect = useMemo(
-        () => getPlayAreaRect(playAreaRef.current),
-        [playAreaRef, layoutTick]
+    const [playAreaRect, setPlayAreaRect] = useState<DOMRect>(() =>
+        getPlayAreaRect(null)
     );
+    const [playAreaPortalTarget, setPlayAreaPortalTarget] =
+        useState<HTMLElement | null>(null);
+
+    useEffect(() => {
+        const measure = () => {
+            setPlayAreaRect(getPlayAreaRect(playAreaRef.current));
+            setPlayAreaPortalTarget(playAreaRef.current);
+        };
+        let raf = requestAnimationFrame(measure);
+        const handleResize = () => {
+            cancelAnimationFrame(raf);
+            raf = requestAnimationFrame(measure);
+        };
+        window.addEventListener('resize', handleResize);
+        return () => {
+            cancelAnimationFrame(raf);
+            window.removeEventListener('resize', handleResize);
+        };
+    }, [playAreaRef]);
 
     const totalMeasureFeet = useMemo(
         () => pathLengthFeet(measurePoints, gridSettings, playAreaRect),
@@ -356,10 +362,10 @@ export const GameboardMenu: React.FC<GameboardMenuProps> = ({
         };
     }, [activeTool, clearMeasurePoints]);
 
-    const toggleDayNight = () => {
+    const toggleDayNight = useCallback(() => {
         const nextEnabled = !isDarkMode;
         applyNightMode(nextEnabled, brightness);
-    };
+    }, [isDarkMode, applyNightMode, brightness]);
 
     const handleBrightnessChange = (value: number) => {
         applyNightMode(true, value);
@@ -460,7 +466,6 @@ export const GameboardMenu: React.FC<GameboardMenuProps> = ({
         activeTool === 'measure' || measurePoints.length > 0;
 
     const measureZ = playAreaLayerZIndex(mapCount, 'measureOverlay');
-    const playAreaPortalTarget = playAreaRef.current;
 
     const playAreaEffects =
         playAreaPortalTarget &&

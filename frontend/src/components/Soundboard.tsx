@@ -56,7 +56,7 @@ export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
     const [playlist, setPlaylist] = useState<AudioTrack[]>([]);
     const [currentIndex, setCurrentIndex] = useState(0);
     const [soundEffectsList, setSoundEffectsList] = useState<AudioTrack[]>([]);
-    const [loading, setLoading] = useState(false);
+    const [loading, setLoading] = useState(true);
     const [currentTime, setCurrentTime] = useState(0);
     const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
     const [volumeControlsVisible, setVolumeControlsVisible] = useState(false);
@@ -74,13 +74,20 @@ export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
     const activeEffects = useRef<Set<{ audio: HTMLAudioElement, context: AudioContext, gain: GainNode }>>(new Set());
     const [isDragging, setIsDragging] = useState(false);
     const seekBarRef = useRef<HTMLDivElement>(null);
+    const currentTrackRef = useRef(currentTrack);
+    const audioLoadedRef = useRef(false);
+
+    useEffect(() => {
+        currentTrackRef.current = currentTrack;
+    }, [currentTrack]);
 
     // Set up interval to update current time
     useEffect(() => {
         let timeUpdateInterval: NodeJS.Timeout | null = null;
 
-        if (isPlaying && currentTrack && currentTrack.audioElement) {
+        if (isOpen && isPlaying && currentTrack && currentTrack.audioElement) {
             // Update time immediately
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- sync the seekbar with the media element clock when playback starts
             setCurrentTime(currentTrack.audioElement.currentTime || 0);
 
             // Then set up interval for regular updates - use a longer interval to reduce updates
@@ -110,17 +117,7 @@ export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
                 clearInterval(timeUpdateInterval);
             }
         };
-    }, [isPlaying, currentTrack]);
-
-    // Load audio once; filter extension noise without stacking multiple console.error patches.
-    useEffect(() => {
-        loadAudioFiles();
-        const restoreConsoleError = suppressKnownConsoleNoise();
-        return () => {
-            restoreConsoleError();
-            stopAllAudio();
-        };
-    }, []);
+    }, [isOpen, isPlaying, currentTrack]);
 
     // Build folder structure from tracks
     const buildFolderStructure = useCallback(() => {
@@ -189,7 +186,6 @@ export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
 
     // Function to load audio files from backend
     const loadAudioFiles = async () => {
-        setLoading(true);
         try {
             const success = await fetchAudioFiles();
 
@@ -210,6 +206,25 @@ export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
         }
     };
 
+    // Load the audio library on first open; the panel stays mounted (hidden) while closed.
+    useEffect(() => {
+        if (!isOpen || audioLoadedRef.current) return;
+        audioLoadedRef.current = true;
+        void (async () => {
+            await loadAudioFiles();
+        })();
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- load the audio library once on first open
+    }, [isOpen]);
+
+    // Filter extension noise without stacking multiple console.error patches.
+    useEffect(() => {
+        const restoreConsoleError = suppressKnownConsoleNoise();
+        return () => {
+            restoreConsoleError();
+            stopAllAudio();
+        };
+    }, []);
+
     // Toggle folder expansion
     const toggleFolder = (folderPath: string) => {
         setExpandedFolders(prev => ({
@@ -219,7 +234,7 @@ export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
     };
 
     // Function to seek to a specific position in the current track
-    const seekTo = (position: number) => {
+    const seekTo = useCallback((position: number) => {
         if (!currentTrack?.audioElement) return;
 
         try {
@@ -234,6 +249,7 @@ export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
                     setCurrentTime(safePosition);
 
                     // Set the actual audio position
+                    // eslint-disable-next-line react-hooks/immutability -- audioElement is a DOM node stored in state; assigning currentTime is a media operation, not a React state mutation
                     currentTrack.audioElement.currentTime = safePosition;
 
                     // If paused, we might want to temporarily play a bit to load the audio at that position
@@ -261,7 +277,7 @@ export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
         } catch (error) {
             console.error('Error seeking in audio:', error);
         }
-    };
+    }, [currentTrack, isPlaying]);
 
     // Recursive component to render folder structure
     const renderFolder = (folder: AudioFolder, path: string, type: 'music' | 'effect') => {
@@ -324,19 +340,20 @@ export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
         }
 
         // We no longer need to create our own Audio element as it's handled by the streaming functions
+        const effects = activeEffects.current;
 
         return () => {
             // Clean up tracks and effects when component unmounts
-            if (currentTrack) {
-                stopStreamingAudio(currentTrack);
+            if (currentTrackRef.current) {
+                stopStreamingAudio(currentTrackRef.current);
             }
 
             // Clean up any active sound effects
-            activeEffects.current.forEach(({ audio, context }) => {
+            effects.forEach(({ audio, context }) => {
                 audio.pause();
                 context.close();
             });
-            activeEffects.current.clear();
+            effects.clear();
         };
     }, []);
 
@@ -350,13 +367,13 @@ export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
         });
     }, [volume, isMuted, backgroundVolume, effectsVolume]);
 
-    const fadeIn = (gainNode: GainNode, duration: number = 2.5) => {
+    const fadeIn = useCallback((gainNode: GainNode, duration: number = 2.5) => {
         gainNode.gain.setValueAtTime(0, audioContextRef.current!.currentTime);
         gainNode.gain.linearRampToValueAtTime(
             isMuted ? 0 : (gainNode === gainNodeRef.current ? (volume / 100) * (backgroundVolume / 100) : (volume / 100) * (effectsVolume / 100)),
             audioContextRef.current!.currentTime + duration
         );
-    };
+    }, [isMuted, volume, backgroundVolume, effectsVolume]);
 
     const fadeOut = (gainNode: GainNode, duration: number = 3) => {
         gainNode.gain.setValueAtTime(gainNode.gain.value, audioContextRef.current!.currentTime);
@@ -645,9 +662,10 @@ export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [currentTrack, isOpen]);
+    }, [currentTrack, isOpen, seekTo]);
 
     // Handle drag functionality for the seekbar
+    // eslint-disable-next-line react-hooks/immutability -- drag handlers delegate to seekTo, which assigns the media element's currentTime (a DOM operation on a node stored in state)
     useEffect(() => {
         if (!seekBarRef.current) return;
 
@@ -683,7 +701,7 @@ export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
             window.removeEventListener('mousemove', handleMouseMove);
             window.removeEventListener('mouseup', handleMouseUp);
         };
-    }, [isDragging, currentTrack]);
+    }, [isDragging, currentTrack, seekTo]);
 
     if (!isOpen) return null;
 

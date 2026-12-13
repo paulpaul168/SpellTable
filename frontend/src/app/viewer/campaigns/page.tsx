@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import { CampaignSelector } from '@/components/CampaignSelector';
 import { EnhancedCampaignDiary } from '@/components/EnhancedCampaignDiary';
 import { Campaign } from '@/components/CampaignManagement';
@@ -12,17 +13,13 @@ import {getApiUrl} from "@/utils/api";
 
 export default function CampaignsPage() {
     const { user, logout } = useAuth();
+    const router = useRouter();
     const [campaigns, setCampaigns] = useState<Campaign[]>([]);
     const [selectedCampaign, setSelectedCampaign] = useState<Campaign | null>(null);
     const [isLoading, setIsLoading] = useState(true);
 
-    useEffect(() => {
-        loadCampaigns();
-    }, []);
-
-    const loadCampaigns = async () => {
+    const loadCampaigns = useCallback(async () => {
         try {
-            setIsLoading(true);
             const response = await fetch(`${getApiUrl()}/campaigns/`, {
                 headers: {
                     ...authService.getAuthHeader(),
@@ -46,7 +43,13 @@ export default function CampaignsPage() {
         } finally {
             setIsLoading(false);
         }
-    };
+    }, []);
+
+    useEffect(() => {
+        void (async () => {
+            await loadCampaigns();
+        })();
+    }, [loadCampaigns]);
 
     const handleCampaignSelect = (campaign: Campaign) => {
         setSelectedCampaign(campaign);
@@ -103,7 +106,7 @@ export default function CampaignsPage() {
                         </div>
                         <div className="flex items-center space-x-4">
                             <Button
-                                onClick={() => window.location.href = '/viewer'}
+                                onClick={() => router.push('/viewer')}
                                 variant="outline"
                                 className="border-zinc-200 dark:border-zinc-700"
                             >

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -18,29 +18,34 @@ export function LoginForm() {
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
+    const handleAutoLogin = useCallback(
+        async (username: string, password: string) => {
+            setIsLoading(true);
+            setError(null);
+
+            try {
+                await login(username, password);
+            } catch (err) {
+                setError(err instanceof Error ? err.message : 'Auto-login failed');
+                router.replace('/login');
+            } finally {
+                setIsLoading(false);
+            }
+        },
+        [login, router]
+    );
+
     useEffect(() => {
         if (!searchParams) return;
         const username = searchParams.get('username');
         const password = searchParams.get('password');
 
         if (username && password) {
-            handleAutoLogin(username, password);
+            void (async () => {
+                await handleAutoLogin(username, password);
+            })();
         }
-    }, [searchParams]);
-
-    const handleAutoLogin = async (username: string, password: string) => {
-        setIsLoading(true);
-        setError(null);
-
-        try {
-            await login(username, password);
-        } catch (err) {
-            setError(err instanceof Error ? err.message : 'Auto-login failed');
-            router.replace('/login');
-        } finally {
-            setIsLoading(false);
-        }
-    };
+    }, [searchParams, handleAutoLogin]);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();

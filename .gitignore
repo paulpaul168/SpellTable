@@ -68,6 +68,10 @@ campaign_images/*
 # AoE asset build temp downloads
 .tmp-aoe-downloads/
 
+# AoE realistic source intermediates (keep master.mp4 + meta.json)
+scripts/aoe-realistic-sources/**/master_*.mp4
+scripts/aoe-realistic-sources/**/*_tmp.mp4
+
 # BYO Aurora / FC5 (never commit — operator-mounted licensed data)
 storage/data/aurora-elements/
 storage/data/fc5/

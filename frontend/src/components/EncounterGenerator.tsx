@@ -37,11 +37,19 @@ export function EncounterGenerator({ onAddToInitiative }: EncounterGeneratorProp
     const [thresholds, setThresholds] = useState<PartyThresholds | null>(null);
     const [result, setResult] = useState<EncounterGenerationResult | null>(null);
     const [loading, setLoading] = useState(false);
-    const [loadingThresholds, setLoadingThresholds] = useState(false);
+    const [loadingThresholds, setLoadingThresholds] = useState(true);
+
+    const [prevLevels, setPrevLevels] = useState({ partySize, partyLevel });
+    if (
+        prevLevels.partySize !== partySize ||
+        prevLevels.partyLevel !== partyLevel
+    ) {
+        setPrevLevels({ partySize, partyLevel });
+        setLoadingThresholds(true);
+    }
 
     useEffect(() => {
         let cancelled = false;
-        setLoadingThresholds(true);
         encounterService
             .getXpLevels(partySize, partyLevel)
             .then((t) => {

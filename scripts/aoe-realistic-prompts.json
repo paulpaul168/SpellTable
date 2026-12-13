@@ -1,0 +1,171 @@
+{
+  "negative": "side view, profile view, eye-level camera, looking sideways, horizon line, ground plane edge, vertical flame rising upward like a torch, standing billboard fire, 3/4 perspective, tilted camera, scenery, landscape, people, characters, text, watermark, logo, gray floor, letterboxing, camera move, shaky cam, blurry, low quality, white background, studio backdrop, static image, still photograph, frozen pose, motionless, no movement",
+  "effects": {
+    "fireball": {
+      "prompt": "orthographic top-down bird's eye view looking straight down, radial fireball explosion erupting from a single bright center point, dense orange yellow flames filling a solid circular disc from the core to the outer edge, embers radiating outward, no hollow ring, no empty middle, pure black outside the circle, seamless loop",
+      "width": 720,
+      "height": 720,
+      "fit": "ball",
+      "blendMode": "screen",
+      "zoom": 2.4
+    },
+    "lightning-bolt": {
+      "prompt": "orthographic top-down bird's eye view looking straight down onto a battlemap, flat 2D bright electric blue-white zigzag lightning path drawn across the middle of the frame from left to right, thick glowing crackling line on pure black, sparks along the path, no vertical height, no side view beam, seamless loop",
+      "width": 832,
+      "height": 480,
+      "fit": "line-fill",
+      "blendMode": "screen"
+    },
+    "fog-cloud": {
+      "prompt": "orthographic top-down bird's eye view looking straight down, flat 2D circular disk of dense gray white mist completely filling a round area edge to edge like fog painted on a battlemap, soft swirling particulate texture throughout the whole disk including the center, no hollow middle, no cloud tops, no side billow, no horizon, no 3D storm, pure black only outside the circle, seamless looping drift",
+      "width": 720,
+      "height": 720,
+      "fit": "ball",
+      "blendMode": "screen",
+      "zoom": 1.6
+    },
+    "burning-hands": {
+      "prompt": "orthographic top-down bird's eye view looking straight down, flat 2D filled isosceles triangle of bright orange yellow fire on pure black, sharp apex tip exactly touching the top center edge of the frame, wide base spanning the entire bottom edge, dense continuous flames filling the whole triangle from frame one with no fade-in no empty gaps, no 3D depth, no standing torch flames, seamless loop",
+      "width": 720,
+      "height": 720,
+      "fit": "cone",
+      "blendMode": "screen",
+      "scale": 1.4
+    },
+    "call-lightning": {
+      "prompt": "orthographic top-down bird's eye view looking straight down onto a storm cloud, dark grey circular thundercloud filling the area, occasional single bright blue-white lightning bolts flashing within and through the cloud as seen from above, sparse individual strikes not a continuous ring, volumetric cloud with lightning flashes, pure black void outside the cloud circle, seamless looping storm",
+      "width": 720,
+      "height": 720,
+      "fit": "ball",
+      "blendMode": "screen",
+      "zoom": 1.6
+    },
+    "cloudkill": {
+      "prompt": "orthographic top-down bird's eye view looking straight down, solid opaque lime green poison fog completely covering a full circle like a filled green pancake of smoke, bright toxic green visible in the exact center and every part of the disk, dense fog texture everywhere inside the circle, filled solid not a ring, not a portal, not a donut, not hollow, pure black only outside the circle, seamless looping billow",
+      "width": 720,
+      "height": 720,
+      "fit": "ball",
+      "blendMode": "screen",
+      "zoom": 1.6
+    },
+    "cone-of-cold": {
+      "prompt": "orthographic top-down bird's eye view looking straight down, flat 2D filled isosceles triangle of dense blue-white ice frost and cold mist, sharp apex tip exactly touching the top center edge of the frame, wide base spanning the entire bottom edge, thick frost filling the whole triangle edge to edge from frame one with no empty gaps no fade-in, pure black only outside the triangle, seamless loop",
+      "width": 720,
+      "height": 720,
+      "fit": "cone",
+      "blendMode": "screen",
+      "scale": 1.0
+    },
+    "darkness": {
+      "prompt": "orthographic top-down bird's eye view looking straight down, dense hypnotic purple indigo vortex completely filling a circular disk like a swirling galaxy of magical darkness, bright visible magenta purple spiral arms and concentric hypnotic rings filling the center and whole area, mid-tone luminous purple smoke throughout not empty black hole, not hollow ring, pure black only outside the circle, seamless looping hypnotic swirl",
+      "width": 720,
+      "height": 720,
+      "fit": "ball",
+      "blendMode": "multiply",
+      "zoom": 1.4
+    },
+    "meteor-swarm": {
+      "prompt": "orthographic top-down bird's eye view looking straight down onto black void, scattered field of many small bright orange yellow fireball crater explosions popping across the full frame like a meteor storm seen from above, twelve or more separate mini explosions at random positions including center and edges each with glowing fire and sparks, busy scattered impacts covering the circle, not a sparse ring, not one big blast, seamless looping barrage",
+      "width": 720,
+      "height": 720,
+      "fit": "ball",
+      "blendMode": "screen",
+      "zoom": 1.4
+    },
+    "spirit-guardians": {
+      "prompt": "orthographic top-down bird's eye view looking straight down, flat swirling spectral spirit guardians aura ring on the ground plane, ethereal purple-white ghostly energy orbiting center as a circular AoE, pure black void background, seamless looping swirl",
+      "width": 720,
+      "height": 720,
+      "fit": "ball",
+      "blendMode": "screen",
+      "zoom": 1.8
+    },
+    "spirit-guardians-necrotic": {
+      "prompt": "orthographic top-down bird's eye view looking straight down, flat swirling spectral spirit guardians aura ring on the ground plane, ethereal sickly lime-green ghostly energy orbiting center as a circular AoE, abstract neon green spectral swirl same motion language as a magical vortex, no creatures no birds no figures, pure black void background, seamless looping swirl",
+      "width": 720,
+      "height": 720,
+      "fit": "ball",
+      "blendMode": "screen",
+      "zoom": 1.8
+    },
+    "spirit-guardians-radiant": {
+      "prompt": "orthographic top-down bird's eye view looking straight down, flat swirling spectral spirit guardians aura ring on the ground plane, ethereal gold white radiant energy orbiting center as a circular AoE, abstract golden glowing swirl same motion language as a magical vortex, no creatures no birds no figures, pure black void background, seamless looping swirl",
+      "width": 720,
+      "height": 720,
+      "fit": "ball",
+      "blendMode": "screen",
+      "zoom": 1.8
+    },
+    "wall-of-fire": {
+      "prompt": "orthographic top-down bird's eye view looking straight down onto a battlemap, flat 2D thick horizontal band of orange yellow fire across the middle of the frame from left to right like a burning trench seen from above, rectangular strip of flames on pure black, no diagonal beam, no tall vertical wall of flames, seamless looping",
+      "width": 832,
+      "height": 480,
+      "fit": "line-fill",
+      "blendMode": "screen"
+    },
+    "hypnotic-pattern": {
+      "prompt": "orthographic top-down bird's eye view looking straight down, solid opaque square like a filled magical carpet of shifting hypnotic magenta indigo purple geometric ribbons and kaleidoscope patterns covering every pixel of the square including the exact center, bright luminous purple visible in the middle, filled solid not a tunnel not a hollow ring not a portal, no empty black center, no characters, pure black only outside the square, seamless looping morph",
+      "width": 720,
+      "height": 720,
+      "fit": "stretch",
+      "blendMode": "screen",
+      "zoom": 1.2
+    },
+    "grease": {
+      "prompt": "orthographic top-down bird's eye view looking straight down, solid opaque square puddle of glossy yellow-green oily grease like a filled pancake of slick oil covering every pixel of the square including the exact center, shiny reflective oil ripples throughout the middle, filled solid not a hollow frame not a border only, no empty neon green center, no characters, pure black only outside the square, seamless looping shimmer",
+      "width": 720,
+      "height": 720,
+      "fit": "stretch",
+      "blendMode": "screen",
+      "zoom": 1.2
+    },
+    "dawn": {
+      "prompt": "orthographic top-down bird's eye view looking straight down, solid opaque gold yellow white holy radiance completely covering a full circle like a filled glowing pancake of dawn sunlight, bright gold visible in the exact center and every part of the disk, dense radiant light texture everywhere inside the circle, filled solid not a ring, not a portal, not a donut, not hollow, pure black only outside the circle, seamless looping pulse",
+      "width": 720,
+      "height": 720,
+      "fit": "ball",
+      "blendMode": "screen",
+      "zoom": 1.5
+    },
+    "entangle": {
+      "prompt": "orthographic top-down bird's eye view looking straight down, solid opaque tangle of green vines roots and leaves completely covering a full square like a filled green foliage pancake, bright green vegetation visible in the exact center and every part of the square, dense plant texture everywhere inside, filled solid not a frame, not a border, not hollow, no empty middle, no characters, pure black only outside the square, seamless looping writhe",
+      "width": 720,
+      "height": 720,
+      "fit": "stretch",
+      "blendMode": "screen",
+      "zoom": 1.2
+    },
+    "black-tentacles": {
+      "prompt": "orthographic top-down bird's eye view looking straight down, solid opaque mass of purple-black writhing tentacles completely covering a full square like a filled tentacle pancake, mid-tone luminous purple tentacles visible in the exact center and every part of the square, dense tentacle texture everywhere inside, filled solid not a ring, not a portal, not hollow, no empty middle, no faces no creatures no characters, pure black only outside the square, seamless looping writhe",
+      "width": 720,
+      "height": 720,
+      "fit": "stretch",
+      "blendMode": "screen",
+      "zoom": 1.2
+    },
+    "arms-of-hadar": {
+      "prompt": "orthographic top-down bird's eye view looking straight down, solid opaque hungry void tendrils completely covering a full circle like a filled purple-black pancake of shadowy arms, mid-tone luminous purple smoke visible in the exact center and every part of the disk, dense tendril texture everywhere inside, filled solid not a ring, not a portal, not a donut, not hollow, no empty middle, no characters, pure black only outside the circle, seamless looping writhe",
+      "width": 720,
+      "height": 720,
+      "fit": "ball",
+      "blendMode": "screen",
+      "zoom": 1.5
+    },
+    "destructive-wave": {
+      "prompt": "orthographic top-down bird's eye view looking straight down, radial thunder and force blast completely filling a circular disk from bright center to outer edge, crackling blue-white energy and shockwave ripples filling the whole circle including center, solid filled blast not hollow ring, not empty middle, pure black only outside the circle, seamless looping pulse",
+      "width": 720,
+      "height": 720,
+      "fit": "ball",
+      "blendMode": "screen",
+      "zoom": 1.5
+    },
+    "fear": {
+      "prompt": "orthographic top-down bird's eye view looking straight down, flat 2D filled isosceles triangle of solid opaque purple magenta dread mist completely covering the triangle like a filled purple pancake of fear smoke, sharp apex tip exactly touching the top center edge of the frame, wide base spanning the entire bottom edge, bright purple mist visible in the exact center and every part of the triangle, filled solid not a hollow outline not a frame, no empty black middle, no characters, pure black only outside the triangle, seamless loop",
+      "width": 720,
+      "height": 720,
+      "fit": "cone",
+      "blendMode": "screen",
+      "scale": 1.2
+    }
+  }
+}

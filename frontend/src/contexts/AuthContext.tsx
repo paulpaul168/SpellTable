@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { authService, User } from '../services/auth';
 
@@ -21,22 +21,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const router = useRouter();
 
     useEffect(() => {
-        // Check if user is already authenticated on mount
+        // Validate stored JWT against the server; localStorage alone is not enough
+        // (e.g. after SECRET_KEY rotation tokens become invalid).
         const checkAuth = async () => {
             try {
-                if (authService.isAuthenticated()) {
-                    const currentUser = authService.getCurrentUser();
-                    if (currentUser) {
-                        setUser(currentUser);
-                    } else {
-                        // Try to refresh user info from server
-                        const userInfo = await authService.getCurrentUserInfo();
-                        setUser(userInfo);
-                    }
+                if (authService.getToken()) {
+                    const userInfo = await authService.getCurrentUserInfo();
+                    setUser(userInfo);
                 }
             } catch (error) {
                 console.error('Auth check failed:', error);
                 authService.logout();
+                setUser(null);
             } finally {
                 setLoading(false);
             }
@@ -45,7 +41,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         checkAuth();
     }, []);
 
-    const login = async (username: string, password: string) => {
+    const login = useCallback(async (username: string, password: string) => {
         const user = await authService.login({ username, password });
         setUser(user);
 
@@ -55,22 +51,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } else {
             router.push('/viewer');
         }
-    };
+    }, [router]);
 
-    const logout = () => {
+    const logout = useCallback(() => {
         authService.logout();
         setUser(null);
         router.push('/login');
-    };
+    }, [router]);
 
-    const value: AuthContextType = {
-        user,
-        isAuthenticated: !!user,
-        isAdmin: user?.role === 'admin',
-        login,
-        logout,
-        loading,
-    };
+    const value = useMemo<AuthContextType>(
+        () => ({
+            user,
+            isAuthenticated: !!user,
+            isAdmin: user?.role === 'admin',
+            login,
+            logout,
+            loading,
+        }),
+        [user, login, logout, loading]
+    );
 
     return (
         <AuthContext.Provider value={value}>

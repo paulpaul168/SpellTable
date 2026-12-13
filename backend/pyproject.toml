@@ -9,9 +9,7 @@ requires-python = ">=3.13,<3.14"
 license = {text = "SpellTable is dual-licensed under the GNU Affero General Public License v3 (AGPL v3) and a commercial license."}
 dependencies = [
     "fastapi>=0.162.0",
-    "uvicorn>=0.54.0",
-    "python-socketio>=5.17.0",
-    "python-engineio>=4.15.0",
+    "uvicorn[standard]>=0.54.0",
     "python-multipart>=0.0.32",
     "loguru>=0.7.3",
     "pydantic>=2.14.0",
@@ -69,6 +67,51 @@ module = "app.services.monster_service"
 disallow_untyped_defs = false
 disable_error_code = ["arg-type", "assignment", "no-untyped-def"]
 
+# Legacy Column-style ORM attributes type as Column[int]/Column[str], so plain
+# reads/writes of model fields trip these codes (same rationale as app.routes.*).
+[[tool.mypy.overrides]]
+module = "app.services.tavern_service"
+disable_error_code = ["arg-type", "assignment", "dict-item"]
+
+# Map-library code is JSON/dict-heavy (order files, scene refs, sidecars), so
+# plain dict access trips these codes (same rationale as app.routes.*).
+[[tool.mypy.overrides]]
+module = "app.services.map_service"
+disable_error_code = ["arg-type", "assignment", "dict-item"]
+
+# Campaign code touches legacy Column-style ORM attributes, so plain
+# reads/writes/returns of model fields trip these codes (same rationale as
+# tavern_service).
+[[tool.mypy.overrides]]
+module = "app.services.campaign_service"
+disable_error_code = ["arg-type", "assignment", "dict-item", "return-value"]
+
+[[tool.mypy.overrides]]
+module = "app.services.campaign_note_service"
+disable_error_code = ["arg-type", "assignment", "dict-item", "return-value"]
+
+[[tool.mypy.overrides]]
+module = "app.services.campaign_image_service"
+disable_error_code = ["arg-type", "assignment", "dict-item", "return-value"]
+
+# User service touches legacy Column-style ORM attributes (same rationale as
+# campaign_service).
+[[tool.mypy.overrides]]
+module = "app.services.user_service"
+disable_error_code = ["arg-type", "assignment", "dict-item", "return-value"]
+
+# Tests rely on pytest fixtures and loose typing; keep them checked but quiet.
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+disallow_untyped_defs = false
+disable_error_code = [
+    "arg-type",
+    "assignment",
+    "dict-item",
+    "no-untyped-def",
+    "no-any-return",
+]
+
 [tool.ruff]
 target-version = "py311"
 line-length = 88
@@ -79,6 +122,12 @@ ignore = ["E501", "B008", "C901"]
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
+# conftest must set STORAGE_ROOT / DATABASE_URL before importing app modules
+"tests/conftest.py" = ["E402", "I001"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
 
 # Pylint default fail-under is 10; ORM/Pydantic-heavy code is noisy without broad disables.
 [tool.pylint.main]

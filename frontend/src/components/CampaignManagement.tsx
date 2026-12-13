@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
@@ -133,13 +133,8 @@ export function CampaignManagement() {
     });
     const { toast } = useToast();
 
-    useEffect(() => {
-        loadData();
-    }, []);
-
-    const loadData = async () => {
+    const loadData = useCallback(async () => {
         try {
-            setIsLoading(true);
             const [campaignsData, usersData] = await Promise.all([
                 CampaignService.getCampaigns(),
                 authService.getUsers(),
@@ -155,7 +150,13 @@ export function CampaignManagement() {
         } finally {
             setIsLoading(false);
         }
-    };
+    }, [toast]);
+
+    useEffect(() => {
+        void (async () => {
+            await loadData();
+        })();
+    }, [loadData]);
 
     const handleCreateCampaign = async () => {
         try {

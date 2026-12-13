@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import shutil
 import threading
 from pathlib import Path
@@ -14,6 +13,7 @@ from loguru import logger
 from PIL import Image
 
 from ..core.constants import MAP_TILES_DIR, MAPS_DIR
+from ..core.paths import safe_resolve
 
 TILE_SIZE = 512
 OVERVIEW_MAX_EDGE = 1024
@@ -39,9 +39,11 @@ def normalize_map_rel_path(rel_path: str) -> str:
 
 
 def source_path_for_rel(rel_path: str) -> Path:
-    """Resolve a maps-relative path to an absolute source file."""
-    normalized = normalize_map_rel_path(rel_path)
-    return Path(MAPS_DIR) / normalized.replace("/", os.sep)
+    """Resolve a maps-relative path to an absolute source file.
+
+    Raises ValueError if the path escapes MAPS_DIR.
+    """
+    return safe_resolve(MAPS_DIR, rel_path)
 
 
 def tile_cache_dir_for_rel(rel_path: str) -> Path:
@@ -49,11 +51,13 @@ def tile_cache_dir_for_rel(rel_path: str) -> Path:
     Cache directory for a map file.
 
     ``CoS/foo/bar.jpg`` → ``storage/map_tiles/CoS/foo/bar/``
+
+    Raises ValueError if the path escapes MAP_TILES_DIR.
     """
     normalized = normalize_map_rel_path(rel_path)
     stem_path = Path(normalized)
     without_ext = stem_path.with_suffix("")
-    return Path(MAP_TILES_DIR) / Path(*without_ext.parts)
+    return safe_resolve(MAP_TILES_DIR, str(without_ext))
 
 
 def is_tileable(rel_path: str) -> bool:
@@ -72,18 +76,36 @@ def _tile_path(cache_dir: Path, z: int, x: int, y: int) -> Path:
     return cache_dir / str(z) / str(x) / f"{y}.{TILE_FORMAT}"
 
 
+_META_CACHE_LIMIT = 64
+# Parsed meta.json cache keyed by (path, mtime_ns, size); writes are
+# invalidated automatically because the key includes the file stats.
+_meta_cache: dict[tuple[str, int, int], dict[str, Any]] = {}
+
+
 def read_meta(rel_path: str) -> dict[str, Any] | None:
     meta_file = _meta_path(tile_cache_dir_for_rel(rel_path))
+    try:
+        st = meta_file.stat()
+    except OSError:
+        return None
+    key = (str(meta_file), st.st_mtime_ns, st.st_size)
+    cached = _meta_cache.get(key)
+    if cached is not None:
+        return dict(cached)
     if not meta_file.is_file():
         return None
     try:
         with open(meta_file, encoding="utf-8") as f:
             data = json.load(f)
-        if isinstance(data, dict):
-            return data
     except (OSError, json.JSONDecodeError) as e:
         logger.warning(f"Failed to read tile meta for {rel_path}: {e}")
-    return None
+        return None
+    if not isinstance(data, dict):
+        return None
+    if len(_meta_cache) >= _META_CACHE_LIMIT:
+        _meta_cache.clear()
+    _meta_cache[key] = data
+    return data
 
 
 def tiles_are_fresh(rel_path: str) -> bool:
@@ -154,6 +176,36 @@ def _write_meta(cache_dir: Path, meta: dict[str, Any]) -> None:
         json.dump(meta, f, indent=2)
 
 
+def _source_mtime(source: Path) -> int:
+    return int(source.stat().st_mtime)
+
+
+def _base_meta(
+    normalized: str, source: Path, width: int, height: int
+) -> dict[str, Any]:
+    return {
+        "width": width,
+        "height": height,
+        "tileSize": TILE_SIZE,
+        "maxZoom": max_zoom_for(width, height),
+        "format": TILE_FORMAT,
+        "overview": OVERVIEW_FILENAME,
+        "path": normalized,
+        "sourceMtime": _source_mtime(source),
+        "ready": False,
+    }
+
+
+def _overview_is_current(overview: Path, source: Path) -> bool:
+    """True when overview.webp exists and is not older than the source file."""
+    if not overview.is_file():
+        return False
+    try:
+        return overview.stat().st_mtime >= source.stat().st_mtime
+    except OSError:
+        return False
+
+
 def ensure_stub_meta(rel_path: str) -> dict[str, Any]:
     """Fast path: write/read stub meta from image headers only (no full decode)."""
     normalized = normalize_map_rel_path(rel_path)
@@ -169,22 +221,18 @@ def ensure_stub_meta(rel_path: str) -> dict[str, Any]:
         if fresh is not None:
             return fresh
 
+    # Same-file stub (tiling still running) can be reused. A newer source cannot.
     existing = read_meta(normalized)
-    if existing is not None:
+    source_mtime = _source_mtime(source)
+    if (
+        existing is not None
+        and existing.get("ready") is False
+        and existing.get("sourceMtime") == source_mtime
+    ):
         return existing
 
     width, height = _image_size(source)
-    max_z = max_zoom_for(width, height)
-    stub: dict[str, Any] = {
-        "width": width,
-        "height": height,
-        "tileSize": TILE_SIZE,
-        "maxZoom": max_z,
-        "format": TILE_FORMAT,
-        "overview": OVERVIEW_FILENAME,
-        "path": normalized,
-        "ready": False,
-    }
+    stub = _base_meta(normalized, source, width, height)
     _write_meta(tile_cache_dir_for_rel(normalized), stub)
     return stub
 
@@ -194,6 +242,7 @@ def ensure_overview(rel_path: str) -> dict[str, Any]:
     Ensure a low-res overview (+ stub meta) exists without building the full pyramid.
 
     Returns meta with ``ready=False`` until ``generate_tiles_for_map`` completes.
+    Rebuilds overview.webp when it is missing or older than the source file.
     """
     normalized = normalize_map_rel_path(rel_path)
     meta = ensure_stub_meta(normalized)
@@ -201,12 +250,11 @@ def ensure_overview(rel_path: str) -> dict[str, Any]:
     if tiles_are_fresh(normalized):
         return meta
 
-    cache_dir = tile_cache_dir_for_rel(normalized)
-    overview = _overview_path(cache_dir)
-    if overview.is_file():
+    source = source_path_for_rel(normalized)
+    overview = _overview_path(tile_cache_dir_for_rel(normalized))
+    if _overview_is_current(overview, source):
         return meta
 
-    source = source_path_for_rel(normalized)
     with Image.open(source) as opened:
         # Prefer partial decode for JPEG when possible
         try:
@@ -271,22 +319,13 @@ def generate_tiles_for_map(rel_path: str, *, force: bool = False) -> dict[str, A
                 else opened.convert("RGB")
             )
             width, height = img.size
-            max_z = max_zoom_for(width, height)
 
             _write_overview(img, _overview_path(cache_dir))
-            stub = {
-                "width": width,
-                "height": height,
-                "tileSize": TILE_SIZE,
-                "maxZoom": max_z,
-                "format": TILE_FORMAT,
-                "overview": OVERVIEW_FILENAME,
-                "path": normalized,
-                "ready": False,
-            }
+            stub = _base_meta(normalized, source, width, height)
             _write_meta(cache_dir, stub)
 
             current = img
+            max_z = int(stub["maxZoom"])
             for z in range(max_z, -1, -1):
                 _save_level_tiles(current, cache_dir, z)
                 if z > 0:
@@ -364,6 +403,8 @@ def get_overview_file(rel_path: str) -> Path:
 
 def delete_tiles_for_map(rel_path: str) -> None:
     cache_dir = tile_cache_dir_for_rel(rel_path)
+    if cache_dir == Path(MAP_TILES_DIR).resolve():
+        raise ValueError("Refusing to delete the entire tile cache")
     if cache_dir.exists():
         shutil.rmtree(cache_dir)
         logger.info(f"Deleted tile cache for {normalize_map_rel_path(rel_path)}")
@@ -394,7 +435,9 @@ def delete_tiles_under_folder(folder_rel: str) -> None:
     folder = normalize_map_rel_path(folder_rel).rstrip("/")
     if not folder:
         return
-    root = Path(MAP_TILES_DIR) / Path(*folder.split("/"))
+    root = safe_resolve(MAP_TILES_DIR, folder)
+    if root == Path(MAP_TILES_DIR).resolve():
+        raise ValueError("Refusing to delete the entire tile cache")
     if root.exists():
         shutil.rmtree(root)
         logger.info(f"Deleted tile caches under folder {folder}")
@@ -403,10 +446,13 @@ def delete_tiles_under_folder(folder_rel: str) -> None:
 def rename_tiles_under_folder(old_folder: str, new_folder: str) -> None:
     old = normalize_map_rel_path(old_folder).rstrip("/")
     new = normalize_map_rel_path(new_folder).rstrip("/")
-    if not old:
+    if not old or not new:
         return
-    old_root = Path(MAP_TILES_DIR) / Path(*old.split("/"))
-    new_root = Path(MAP_TILES_DIR) / Path(*new.split("/"))
+    cache_root = Path(MAP_TILES_DIR).resolve()
+    old_root = safe_resolve(MAP_TILES_DIR, old)
+    new_root = safe_resolve(MAP_TILES_DIR, new)
+    if old_root == cache_root or new_root == cache_root:
+        raise ValueError("Refusing to move the entire tile cache")
     if not old_root.exists():
         return
     new_root.parent.mkdir(parents=True, exist_ok=True)

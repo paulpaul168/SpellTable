@@ -107,10 +107,13 @@ export const GlassPanel: React.FC<GlassPanelProps> = ({
     height: defaultHeight,
   });
   const sizeRef = useRef(size);
-  sizeRef.current = size;
+  useEffect(() => {
+    sizeRef.current = size;
+  }, [size]);
 
   useEffect(() => {
     if (!storageKey) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- restore persisted panel size from cookie after mount; cookies are unavailable during SSR render
     setSize(
       readStoredSize(storageKey, {
         width: defaultWidth,
