@@ -472,10 +472,11 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         const unsubscribe = websocketService.addListener((data) => {
             if (data.type === 'scene_update' && data.scene) {
                 const incomingScene = data.scene;
+                const incomingMaps = incomingScene.maps || [];
                 const currentActiveMapId = sceneRef.current.activeMapId;
 
                 if (currentActiveMapId && currentActiveMapId !== incomingScene.activeMapId) {
-                    const hasCurrentMapInIncoming = incomingScene.maps.some(
+                    const hasCurrentMapInIncoming = incomingMaps.some(
                         (m) =>
                             mapKeyOf(m) === currentActiveMapId ||
                             m.name === currentActiveMapId,
@@ -496,7 +497,7 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                     }
                 }
 
-                const maps = data.scene.maps || [];
+                const maps = incomingMaps;
                 setScene(
                     applySceneWithAoEMigration({
                         ...data.scene,
@@ -509,6 +510,8 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                             showGrid: true,
                             gridSize: 50
                         },
+                        initiativeOrder: data.scene.initiativeOrder || [],
+                        images: data.scene.images || [],
                         aoeMarkers: data.scene.aoeMarkers || [],
                         fogOfWar: data.scene.fogOfWar || []
                     })
