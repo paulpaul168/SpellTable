@@ -10,6 +10,8 @@ export const PLAY_AREA_LAYER = {
     movementTrail: 960,
     /** Ruler measure overlay and marker ripple — above tokens. */
     measureOverlay: 960,
+    /** Compass rose overlay — topmost screen-space chrome. */
+    compass: 970,
 } as const;
 
 /** Per-token z-index within the tokens layer (relative ordering only). */

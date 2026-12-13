@@ -36,6 +36,7 @@ import {
     ScreenShare,
     ScreenShareOff,
     Sparkles,
+    Compass,
 } from 'lucide-react';
 import {
     Dialog,
@@ -110,6 +111,8 @@ import { DisplayCalculator } from './DisplayCalculator';
 import { BackupDialog } from './BackupDialog';
 import { GameboardMenu } from './GameboardMenu';
 import { NightModeOverlay } from './NightModeOverlay';
+import { CompassRose } from './CompassRose';
+import { CompassSettingsDialog } from './CompassSettingsDialog';
 import { useNightMode } from '@/hooks/useNightMode';
 import { playAreaLayerZIndex } from '@/utils/playAreaLayers';
 import { MoveEverythingDialog } from './MoveEverythingDialog';
@@ -276,6 +279,7 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
     const [mapArtRevision, setMapArtRevision] = useState(0);
     const [isDisplayCalculatorOpen, setIsDisplayCalculatorOpen] = useState(false);
     const [isGridSettingsOpen, setIsGridSettingsOpen] = useState(false);
+    const [isCompassDialogOpen, setIsCompassDialogOpen] = useState(false);
     const [isBackupDialogOpen, setIsBackupDialogOpen] = useState(false);
     const [hideInvisibleMaps, setHideInvisibleMaps] = useState(true);
     const [highlightedMarkerId, setHighlightedMarkerId] = useState<string | null>(null);
@@ -893,6 +897,10 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         };
         setScene(updatedScene);
         websocketService.sendSceneUpdate(updatedScene);
+    };
+
+    const handleUpdateCompass = (compass: NonNullable<SceneType['compass']>) => {
+        applyScenePatch((prev) => ({ ...prev, compass }));
     };
 
     const handleUpdateGridSettings = (newGridSettings: any) => {
@@ -2067,6 +2075,15 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                     />
                 )}
 
+                {/* Compass Rose overlay — topmost screen-space chrome */}
+                {scene.compass && scene.compass.visible !== false && (
+                    <CompassRose
+                        corner={scene.compass.corner}
+                        rotation={scene.compass.rotation}
+                        zIndex={playAreaLayerZIndex(scene.maps?.length ?? 0, 'compass')}
+                    />
+                )}
+
                 {!isAdmin && scene.showCurrentPlayer && (
                     <InitiativeIndicator
                         initiativeOrder={scene.initiativeOrder}
@@ -2420,6 +2437,13 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                                         <Settings className="h-4 w-4 mr-2" />
                                         Grid Settings
                                     </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                        className="text-xs cursor-pointer"
+                                        onClick={() => setIsCompassDialogOpen(true)}
+                                    >
+                                        <Compass className="h-4 w-4 mr-2" />
+                                        Compass
+                                    </DropdownMenuItem>
                                 </div>
                             </div>
 
@@ -2763,6 +2787,14 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                 gridSettings={scene.gridSettings}
                 onApplyGridSize={(size) => handleUpdateGridSettings({ gridSize: size })}
                 onUpdateGridSettings={handleUpdateGridSettings}
+            />
+
+            {/* Compass Settings Dialog */}
+            <CompassSettingsDialog
+                open={isCompassDialogOpen}
+                onClose={() => setIsCompassDialogOpen(false)}
+                compass={scene.compass}
+                onUpdate={handleUpdateCompass}
             />
 
             {/* Backup Dialog */}

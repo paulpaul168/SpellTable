@@ -119,6 +119,14 @@ export interface FogOfWar {
     opacity: number;
 }
 
+export interface CompassSettings {
+    /** Whether the rose is shown on the play area. Default true. */
+    visible: boolean;
+    corner: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+    /** Degrees the rose is rotated clockwise; 0 = north up. */
+    rotation: number;
+}
+
 export interface Scene {
     id: string;
     name: string;
@@ -170,4 +178,6 @@ export interface Scene {
     fogOfWar?: FogOfWar[];
     /** Player table hub state (handouts / auto art). Ignored by /viewer map. */
     tableDisplay?: TableDisplay;
+    /** Compass rose overlay config (DM-set). Absent = no compass shown. */
+    compass?: CompassSettings;
 } 
