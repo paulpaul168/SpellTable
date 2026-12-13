@@ -258,6 +258,9 @@ async def _handle_websocket_message(
         message_type = message.get("type")
         if message_type == "scene_update":
             await _handle_scene_update(websocket, message)
+        elif message_type == "request_scene_update":
+            # Viewer/table hub asks for the current scene (resize/reconnect resync)
+            await _send_initial_scene(websocket)
         elif message_type == "table_action":
             await _handle_table_action(websocket, message)
         elif message_type == "highlight_marker":

@@ -31,6 +31,8 @@ const initialScene: SceneType = {
 function TablePageInner() {
     const [scene, setScene] = useState<SceneType>(initialScene);
     const [connectionStatus, setConnectionStatus] = useState('connecting');
+    const [isBlanked, setIsBlanked] = useState(false);
+    const [isRotated, setIsRotated] = useState(false);
 
     useEffect(() => {
         websocketService.connect();
@@ -60,6 +62,14 @@ function TablePageInner() {
                 setScene(updatedScene);
             } else if (data.type === 'connection_status') {
                 setConnectionStatus(data.status || 'unknown');
+            } else if (data.type === 'blank_viewer') {
+                setIsBlanked(true);
+            } else if (data.type === 'unblank_viewer') {
+                setIsBlanked(false);
+            } else if (data.type === 'rotate_viewer') {
+                setIsRotated(true);
+            } else if (data.type === 'unrotate_viewer') {
+                setIsRotated(false);
             }
         });
 
@@ -69,7 +79,14 @@ function TablePageInner() {
         };
     }, []);
 
-    return <TableHub scene={scene} connectionStatus={connectionStatus} />;
+    return (
+        <TableHub
+            scene={scene}
+            connectionStatus={connectionStatus}
+            isBlanked={isBlanked}
+            isRotated={isRotated}
+        />
+    );
 }
 
 export default function TablePage() {

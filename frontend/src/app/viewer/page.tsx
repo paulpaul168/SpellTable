@@ -127,15 +127,19 @@ export default function ViewerPage() {
 
     // Add window resize handler to keep viewer and admin views in sync
     useEffect(() => {
+        let resyncTimeout: ReturnType<typeof setTimeout> | null = null;
+
         // Function to handle window resize
         const handleResize = () => {
             // Force a re-render to recalculate grid and positions
             setScene(prevScene => ({ ...prevScene }));
 
-            // Request a fresh scene update from the server
-            websocketService.send({
-                type: 'request_scene_update'
-            });
+            // Trailing-throttle the resync request; resize fires in bursts
+            if (resyncTimeout) return;
+            resyncTimeout = setTimeout(() => {
+                resyncTimeout = null;
+                websocketService.send({ type: 'request_scene_update' });
+            }, 1000);
         };
 
         // Add resize listener
@@ -144,6 +148,9 @@ export default function ViewerPage() {
         // Remove listener on cleanup
         return () => {
             window.removeEventListener('resize', handleResize);
+            if (resyncTimeout) {
+                clearTimeout(resyncTimeout);
+            }
         };
     }, []);
 
