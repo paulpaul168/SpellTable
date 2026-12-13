@@ -2220,6 +2220,7 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                         isAdmin={isAdmin}
                         entries={scene.initiativeOrder}
                         encounterHistory={scene.encounterHistory || []}
+                        sceneName={scene.name}
                         onEncounterUpdate={handleEncounterUpdate}
                         showCurrentPlayer={scene.showCurrentPlayer}
                         onToggleCurrentPlayer={handleToggleCurrentPlayer}

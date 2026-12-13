@@ -87,6 +87,35 @@ function createInitiativeEntry(
     };
 }
 
+function buildHistoryMarkdown(
+    sceneName: string,
+    history: EncounterHistoryEntry[]
+): string {
+    const title = sceneName.trim() || 'Encounter';
+    const lines: string[] = [
+        `# ${title} — encounter log`,
+        '',
+        `_Exported ${new Date().toLocaleString()}_`,
+        '',
+    ];
+    // History is stored newest-first; export chronologically.
+    for (const event of [...history].reverse()) {
+        const time = new Date(event.timestamp).toLocaleTimeString();
+        lines.push(`- **${time}** — ${event.text}`);
+    }
+    lines.push('');
+    return lines.join('\n');
+}
+
+function slugifyFilename(value: string): string {
+    return (
+        value
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '') || 'encounter'
+    );
+}
+
 function createHistoryEntry(text: string): EncounterHistoryEntry {
     return {
         id: crypto.randomUUID(),
@@ -112,6 +141,7 @@ interface InitiativeSidebarProps {
     isAdmin: boolean;
     entries: InitiativeEntry[];
     encounterHistory: EncounterHistoryEntry[];
+    sceneName?: string;
     onEncounterUpdate: (update: EncounterUpdate) => void;
     showCurrentPlayer: boolean;
     onToggleCurrentPlayer: () => void;
@@ -144,6 +174,7 @@ export const InitiativeSidebar = forwardRef<
     isAdmin,
     entries = [],
     encounterHistory = [],
+    sceneName = '',
     onEncounterUpdate,
     showCurrentPlayer,
     onToggleCurrentPlayer,
@@ -841,6 +872,27 @@ export const InitiativeSidebar = forwardRef<
 
     const clearEncounterHistory = () => {
         pushEncounterUpdate({ encounterHistory: [] });
+    };
+
+    const exportHistoryMarkdown = () => {
+        const markdown = buildHistoryMarkdown(sceneName, encounterHistory);
+        const blob = new Blob([markdown], {
+            type: 'text/markdown;charset=utf-8',
+        });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = `encounter-log-${slugifyFilename(sceneName)}-${new Date()
+            .toISOString()
+            .slice(0, 10)}.md`;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        URL.revokeObjectURL(url);
+        toast({
+            title: 'Encounter log exported',
+            description: 'Downloaded as Markdown.',
+        });
     };
 
     const resetEncounter = () => {
@@ -1967,6 +2019,13 @@ export const InitiativeSidebar = forwardRef<
                         </div>
 
                         <DialogFooter className="gap-2 sm:gap-0">
+                            <Button
+                                variant="outline"
+                                onClick={exportHistoryMarkdown}
+                                disabled={encounterHistory.length === 0}
+                            >
+                                Export .md
+                            </Button>
                             <Button
                                 variant="outline"
                                 onClick={clearEncounterHistory}
