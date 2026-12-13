@@ -49,11 +49,52 @@ export function CompassRose({
                 className="h-full w-full transition-transform duration-200"
                 style={{ transform: `rotate(${clampRotation(rotation)}deg)` }}
             >
+                {/* Cardinal letters around the rose; N highlighted amber */}
+                <text
+                    x="50"
+                    y="15"
+                    textAnchor="middle"
+                    fontSize="13"
+                    fontWeight="700"
+                    fill="#fbbf24"
+                >
+                    N
+                </text>
+                <text
+                    x="87"
+                    y="54.5"
+                    textAnchor="middle"
+                    fontSize="12"
+                    fontWeight="600"
+                    fill="rgba(228, 228, 231, 0.85)"
+                >
+                    E
+                </text>
+                <text
+                    x="50"
+                    y="95"
+                    textAnchor="middle"
+                    fontSize="12"
+                    fontWeight="600"
+                    fill="rgba(228, 228, 231, 0.85)"
+                >
+                    S
+                </text>
+                <text
+                    x="13"
+                    y="54.5"
+                    textAnchor="middle"
+                    fontSize="12"
+                    fontWeight="600"
+                    fill="rgba(228, 228, 231, 0.85)"
+                >
+                    W
+                </text>
                 <polygon
-                    points="50,8 60,40 92,50 60,60 50,92 40,60 8,50 40,40"
+                    points="50,22 58,42 78,50 58,58 50,78 42,58 22,50 42,42"
                     fill="rgba(212, 212, 216, 0.75)"
                 />
-                <polygon points="50,8 60,40 50,50 40,40" fill="#fbbf24" />
+                <polygon points="50,22 58,42 50,50 42,42" fill="#fbbf24" />
                 <circle
                     cx="50"
                     cy="50"
@@ -62,16 +103,6 @@ export function CompassRose({
                     stroke="#fbbf24"
                     strokeWidth="1.5"
                 />
-                <text
-                    x="50"
-                    y="34"
-                    textAnchor="middle"
-                    fontSize="13"
-                    fontWeight="700"
-                    fill="#18181b"
-                >
-                    N
-                </text>
             </svg>
         </div>
     );
