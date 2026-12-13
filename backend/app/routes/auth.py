@@ -64,7 +64,8 @@ async def login(user_credentials: dict, db: Session = Depends(get_db)):
 
     access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     access_token = create_access_token(
-        data={"sub": user.username}, expires_delta=access_token_expires
+        data={"sub": user.username, "role": str(user.role)},
+        expires_delta=access_token_expires,
     )
 
     return {

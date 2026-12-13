@@ -101,6 +101,7 @@ class TokenData(BaseModel):
     """Schema for token data."""
 
     username: str | None = None
+    role: str | None = None
 
 
 class AdminState(BaseModel):
