@@ -4,6 +4,9 @@ import asyncio
 import json
 from pathlib import Path
 
+import pytest
+from pydantic import ValidationError
+
 from app.core.constants import SCENES_DIR
 from app.models.scenes import SceneData
 from app.services import scene_service
@@ -51,3 +54,38 @@ async def test_schedule_current_scene_save_writes_after_debounce(monkeypatch):
     await asyncio.sleep(0.05)
     scene_file = Path(SCENES_DIR) / "current_scene.json"
     assert json.loads(scene_file.read_text(encoding="utf-8")) == data
+
+
+def test_scene_compass_defaults_and_corner_validation():
+    scene = SceneData(id="placeholder", name="Compass Scene")
+
+    assert scene.compass is None
+
+    scene.compass = {"visible": True, "corner": "bottom-left", "rotation": 90}
+    assert scene.model_dump(by_alias=True)["compass"] == {
+        "visible": True,
+        "corner": "bottom-left",
+        "rotation": 90,
+    }
+
+    with pytest.raises(ValidationError):
+        SceneData(id="x", name="y", compass={"corner": "middle"})
+
+
+def test_create_scene_persists_compass():
+    scene = SceneData(
+        id="placeholder",
+        name="Persisted Compass",
+        compass={"corner": "top-left", "rotation": 45},
+    )
+
+    create_scene(scene)
+
+    scene_path = find_scene_file(scene.id)
+    assert scene_path is not None
+    stored = json.loads(Path(scene_path).read_text(encoding="utf-8"))
+    assert stored["compass"] == {
+        "visible": True,
+        "corner": "top-left",
+        "rotation": 45,
+    }
