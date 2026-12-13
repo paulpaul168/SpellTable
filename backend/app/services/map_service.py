@@ -190,7 +190,11 @@ def get_maps_in_structure() -> list[dict[str, Any]]:
                 folder = None if rel_path in ("", ".") else rel_path.replace("\\", "/")
                 if folder and _is_portraits_path(folder):
                     continue
-                maps.append({"name": file, "folder": folder})
+                try:
+                    mtime = int(os.path.getmtime(os.path.join(root, file)))
+                except OSError:
+                    mtime = 0
+                maps.append({"name": file, "folder": folder, "mtime": mtime})
 
     return _sort_maps(maps)
 

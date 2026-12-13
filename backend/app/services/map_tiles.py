@@ -176,6 +176,34 @@ def _write_meta(cache_dir: Path, meta: dict[str, Any]) -> None:
         json.dump(meta, f, indent=2)
 
 
+def _source_mtime(source: Path) -> int:
+    return int(source.stat().st_mtime)
+
+
+def _base_meta(normalized: str, source: Path, width: int, height: int) -> dict[str, Any]:
+    return {
+        "width": width,
+        "height": height,
+        "tileSize": TILE_SIZE,
+        "maxZoom": max_zoom_for(width, height),
+        "format": TILE_FORMAT,
+        "overview": OVERVIEW_FILENAME,
+        "path": normalized,
+        "sourceMtime": _source_mtime(source),
+        "ready": False,
+    }
+
+
+def _overview_is_current(overview: Path, source: Path) -> bool:
+    """True when overview.webp exists and is not older than the source file."""
+    if not overview.is_file():
+        return False
+    try:
+        return overview.stat().st_mtime >= source.stat().st_mtime
+    except OSError:
+        return False
+
+
 def ensure_stub_meta(rel_path: str) -> dict[str, Any]:
     """Fast path: write/read stub meta from image headers only (no full decode)."""
     normalized = normalize_map_rel_path(rel_path)
@@ -191,22 +219,18 @@ def ensure_stub_meta(rel_path: str) -> dict[str, Any]:
         if fresh is not None:
             return fresh
 
+    # Same-file stub (tiling still running) can be reused. A newer source cannot.
     existing = read_meta(normalized)
-    if existing is not None:
+    source_mtime = _source_mtime(source)
+    if (
+        existing is not None
+        and existing.get("ready") is False
+        and existing.get("sourceMtime") == source_mtime
+    ):
         return existing
 
     width, height = _image_size(source)
-    max_z = max_zoom_for(width, height)
-    stub: dict[str, Any] = {
-        "width": width,
-        "height": height,
-        "tileSize": TILE_SIZE,
-        "maxZoom": max_z,
-        "format": TILE_FORMAT,
-        "overview": OVERVIEW_FILENAME,
-        "path": normalized,
-        "ready": False,
-    }
+    stub = _base_meta(normalized, source, width, height)
     _write_meta(tile_cache_dir_for_rel(normalized), stub)
     return stub
 
@@ -216,6 +240,7 @@ def ensure_overview(rel_path: str) -> dict[str, Any]:
     Ensure a low-res overview (+ stub meta) exists without building the full pyramid.
 
     Returns meta with ``ready=False`` until ``generate_tiles_for_map`` completes.
+    Rebuilds overview.webp when it is missing or older than the source file.
     """
     normalized = normalize_map_rel_path(rel_path)
     meta = ensure_stub_meta(normalized)
@@ -223,12 +248,11 @@ def ensure_overview(rel_path: str) -> dict[str, Any]:
     if tiles_are_fresh(normalized):
         return meta
 
-    cache_dir = tile_cache_dir_for_rel(normalized)
-    overview = _overview_path(cache_dir)
-    if overview.is_file():
+    source = source_path_for_rel(normalized)
+    overview = _overview_path(tile_cache_dir_for_rel(normalized))
+    if _overview_is_current(overview, source):
         return meta
 
-    source = source_path_for_rel(normalized)
     with Image.open(source) as opened:
         # Prefer partial decode for JPEG when possible
         try:
@@ -293,22 +317,13 @@ def generate_tiles_for_map(rel_path: str, *, force: bool = False) -> dict[str, A
                 else opened.convert("RGB")
             )
             width, height = img.size
-            max_z = max_zoom_for(width, height)
 
             _write_overview(img, _overview_path(cache_dir))
-            stub = {
-                "width": width,
-                "height": height,
-                "tileSize": TILE_SIZE,
-                "maxZoom": max_z,
-                "format": TILE_FORMAT,
-                "overview": OVERVIEW_FILENAME,
-                "path": normalized,
-                "ready": False,
-            }
+            stub = _base_meta(normalized, source, width, height)
             _write_meta(cache_dir, stub)
 
             current = img
+            max_z = int(stub["maxZoom"])
             for z in range(max_z, -1, -1):
                 _save_level_tiles(current, cache_dir, z)
                 if z > 0:

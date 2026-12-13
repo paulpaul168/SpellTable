@@ -16,6 +16,7 @@ from app.services.map_service import (
     set_map_order,
     upload_map,
 )
+from app.services.map_tiles import tile_cache_dir_for_rel
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
 
@@ -90,3 +91,15 @@ def test_delete_removes_map():
 
     assert result["deletedLayers"] == []
     assert ("doomed.png", None) not in _library()
+
+
+def test_delete_removes_tile_cache():
+    upload_map("doomed-tiles.png", PNG, None)
+
+    cache = tile_cache_dir_for_rel("doomed-tiles.png")
+    cache.mkdir(parents=True, exist_ok=True)
+    (cache / "overview.webp").write_bytes(b"old-thumb")
+
+    delete_map("doomed-tiles.png", None)
+
+    assert not cache.exists()

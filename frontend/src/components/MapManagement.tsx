@@ -446,6 +446,7 @@ export const MapManagement: React.FC<MapManagementProps> = ({
         folder?: string | null;
     } | null>(null);
     const [thumbCacheBust, setThumbCacheBust] = useState<Record<string, number>>({});
+    const [mapMtimes, setMapMtimes] = useState<Record<string, number>>({});
     const [comfyEnabled, setComfyEnabled] = useState(false);
     const [mapsByFolder, setMapsByFolder] = useState<Record<string, MapData[]>>({});
     const [allAvailableMaps, setAllAvailableMaps] = useState<MapData[]>([]);
@@ -514,19 +515,26 @@ export const MapManagement: React.FC<MapManagementProps> = ({
             const data = await response.json();
             const availableMaps = data.maps || [];
 
+            const mtimes: Record<string, number> = {};
             const convertedMaps: MapData[] = availableMaps.map(
-                (m: { name: string; folder?: string }) => ({
-                    name: m.name,
-                    folder: m.folder,
-                    data: {
-                        position: { x: 9, y: 16 },
-                        useGridCoordinates: true,
-                        scale: 1,
-                        rotation: 0,
-                        isHidden: true,
-                    },
-                })
+                (m: { name: string; folder?: string; mtime?: number }) => {
+                    if (typeof m.mtime === 'number') {
+                        mtimes[mapKey(m.folder, m.name)] = m.mtime;
+                    }
+                    return {
+                        name: m.name,
+                        folder: m.folder,
+                        data: {
+                            position: { x: 9, y: 16 },
+                            useGridCoordinates: true,
+                            scale: 1,
+                            rotation: 0,
+                            isHidden: true,
+                        },
+                    };
+                }
             );
+            setMapMtimes(mtimes);
 
             setAllAvailableMaps(convertedMaps);
 
@@ -1279,7 +1287,10 @@ export const MapManagement: React.FC<MapManagementProps> = ({
                                                                   })
                                                             : undefined
                                                     }
-                                                    thumbCacheBust={thumbCacheBust[mapKeyOf(map)]}
+                                                    thumbCacheBust={
+                                                        thumbCacheBust[mapKeyOf(map)] ??
+                                                        mapMtimes[mapKeyOf(map)]
+                                                    }
                                                 />
                                             ))}
                                         </div>
