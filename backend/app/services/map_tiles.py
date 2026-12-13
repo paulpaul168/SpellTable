@@ -180,7 +180,9 @@ def _source_mtime(source: Path) -> int:
     return int(source.stat().st_mtime)
 
 
-def _base_meta(normalized: str, source: Path, width: int, height: int) -> dict[str, Any]:
+def _base_meta(
+    normalized: str, source: Path, width: int, height: int
+) -> dict[str, Any]:
     return {
         "width": width,
         "height": height,
