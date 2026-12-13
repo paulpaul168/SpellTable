@@ -25,9 +25,9 @@ WORKDIR /app
 
 RUN addgroup -g 1001 -S nodejs && adduser -S nextjs -u 1001
 
-COPY --from=build --chown=nextjs:nodejs /app/.next ./.next
+COPY --from=build --chown=nextjs:nodejs /app/.next/standalone ./
+COPY --from=build --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=build --chown=nextjs:nodejs /app/public ./public
-COPY --from=build --chown=nextjs:nodejs /app/node_modules ./node_modules
 
 USER nextjs
 
@@ -37,5 +37,5 @@ ENV HOSTNAME=0.0.0.0
 
 EXPOSE 3000
 
-# Run Next directly — pnpm start re-runs install/deps checks and needs write access to /app
-CMD ["node", "node_modules/next/dist/bin/next", "start"]
+# Standalone server: no next CLI, no install/deps checks at runtime.
+CMD ["node", "server.js"]
