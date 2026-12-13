@@ -1,7 +1,9 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Button } from './ui/button';
+import { Badge } from './ui/badge';
+import { Slider } from './ui/slider';
 import { cn } from '@/lib/utils';
-import { Music, Volume2, VolumeX, Play, Pause, SkipBack, SkipForward, RefreshCw, ChevronRight, ChevronDown, Folder } from 'lucide-react';
+import { Music, Volume2, VolumeX, Play, Pause, SkipBack, SkipForward, RefreshCw, ChevronRight, ChevronDown, Folder, X, Square, Star, StarOff, ListMusic, Zap, GripHorizontal } from 'lucide-react';
 import {
     audioTracks,
     soundEffects,
@@ -46,6 +48,84 @@ interface AudioFolder {
     subfolders: { [key: string]: AudioFolder };
 }
 
+const FAVORITES_STORAGE_KEY = 'spelltable-soundboard-favorites';
+const PANEL_SIZE_STORAGE_KEY = 'spelltable-soundboard-size';
+const PANEL_MIN_WIDTH = 280;
+const PANEL_MAX_WIDTH = 640;
+const PANEL_MIN_HEIGHT = 320;
+
+function clampPanelSize(value: number, min: number, max: number): number {
+    return Math.min(Math.max(value, min), max);
+}
+
+function EqualizerBars({ playing }: { playing: boolean }) {
+    const bars = [
+        { height: 'h-2', delay: 0 },
+        { height: 'h-3', delay: 200 },
+        { height: 'h-1.5', delay: 400 },
+    ];
+    return (
+        <div className="flex h-3 shrink-0 items-end gap-0.5" aria-hidden="true">
+            {bars.map((bar) => (
+                <span
+                    key={bar.delay}
+                    className={cn(
+                        'w-0.5 rounded-sm bg-amber-400',
+                        bar.height,
+                        playing && 'animate-pulse'
+                    )}
+                    style={playing ? { animationDelay: `${bar.delay}ms` } : undefined}
+                />
+            ))}
+        </div>
+    );
+}
+
+function SectionHeader({ icon, label, count }: { icon: React.ReactNode; label: string; count: number }) {
+    return (
+        <div className="flex items-center gap-1.5">
+            {icon}
+            <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                {label}
+            </span>
+            {count > 0 && (
+                <Badge
+                    variant="secondary"
+                    className="ml-auto h-4 border-transparent bg-muted/60 px-1.5 text-[10px] tabular-nums text-muted-foreground"
+                >
+                    {count}
+                </Badge>
+            )}
+        </div>
+    );
+}
+
+function VolumeRow({ icon, label, value, onChange }: {
+    icon: React.ReactNode;
+    label: string;
+    value: number;
+    onChange: (value: number) => void;
+}) {
+    return (
+        <div className="flex items-center gap-2">
+            <span className="shrink-0 text-muted-foreground">{icon}</span>
+            <span className="w-24 shrink-0 truncate text-[11px] text-muted-foreground">{label}</span>
+            <Slider
+                value={[value]}
+                min={0}
+                max={100}
+                step={1}
+                onValueChange={(values) => onChange(values[0] ?? 0)}
+                aria-label={label}
+                className="[&>span:first-child]:bg-muted-foreground/25 [&>span:first-child>span]:bg-amber-500 [&>span:last-child]:border-amber-400/70 [&>span:last-child]:bg-amber-500"
+            />
+            <span className="w-8 shrink-0 text-right text-[10px] tabular-nums text-muted-foreground">
+                {value}%
+            </span>
+        </div>
+    );
+}
+
 export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
     const [isPlaying, setIsPlaying] = useState(false);
     const [isMuted, setIsMuted] = useState(false);
@@ -76,6 +156,18 @@ export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
     const seekBarRef = useRef<HTMLDivElement>(null);
     const currentTrackRef = useRef(currentTrack);
     const audioLoadedRef = useRef(false);
+    const [favorites, setFavorites] = useState<string[]>([]);
+    const [panelWidth, setPanelWidth] = useState<number | null>(null);
+    const [panelHeight, setPanelHeight] = useState<number | null>(null);
+    const panelRef = useRef<HTMLDivElement | null>(null);
+    const prefsLoadedRef = useRef(false);
+    const resizeDrag = useRef<{
+        edge: 'left' | 'top';
+        startX: number;
+        startY: number;
+        startWidth: number;
+        startHeight: number;
+    } | null>(null);
 
     useEffect(() => {
         currentTrackRef.current = currentTrack;
@@ -225,6 +317,117 @@ export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
         };
     }, []);
 
+    // Restore favorites + panel size once (localStorage is client-only).
+    useEffect(() => {
+        if (!isOpen || prefsLoadedRef.current) return;
+        prefsLoadedRef.current = true;
+        void (async () => {
+            try {
+                const rawFavorites = window.localStorage.getItem(FAVORITES_STORAGE_KEY);
+                if (rawFavorites) {
+                    const parsed: unknown = JSON.parse(rawFavorites);
+                    if (Array.isArray(parsed)) {
+                        setFavorites(parsed.filter((v): v is string => typeof v === 'string'));
+                    }
+                }
+                const rawSize = window.localStorage.getItem(PANEL_SIZE_STORAGE_KEY);
+                if (rawSize) {
+                    const parsedSize = JSON.parse(rawSize) as { width?: unknown; height?: unknown };
+                    if (typeof parsedSize.width === 'number') {
+                        setPanelWidth(clampPanelSize(parsedSize.width, PANEL_MIN_WIDTH, PANEL_MAX_WIDTH));
+                    }
+                    if (typeof parsedSize.height === 'number') {
+                        setPanelHeight(Math.max(parsedSize.height, PANEL_MIN_HEIGHT));
+                    }
+                }
+            } catch {
+                // Corrupt or unavailable storage: fall back to defaults.
+            }
+        })();
+    }, [isOpen]);
+
+    useEffect(() => {
+        if (!prefsLoadedRef.current) return;
+        try {
+            window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(favorites));
+        } catch {
+            // Storage unavailable; favorites stay session-only.
+        }
+    }, [favorites]);
+
+    useEffect(() => {
+        if (!prefsLoadedRef.current || (panelWidth === null && panelHeight === null)) return;
+        try {
+            window.localStorage.setItem(
+                PANEL_SIZE_STORAGE_KEY,
+                JSON.stringify({ width: panelWidth, height: panelHeight })
+            );
+        } catch {
+            // Storage unavailable; size resets on reload.
+        }
+    }, [panelWidth, panelHeight]);
+
+    const handlePanelResizeMove = useCallback((e: PointerEvent) => {
+        const drag = resizeDrag.current;
+        if (!drag) return;
+        const maxHeight = Math.max(PANEL_MIN_HEIGHT, window.innerHeight - 120);
+        if (drag.edge === 'left') {
+            setPanelWidth(clampPanelSize(drag.startWidth + (drag.startX - e.clientX), PANEL_MIN_WIDTH, PANEL_MAX_WIDTH));
+        } else {
+            setPanelHeight(clampPanelSize(drag.startHeight + (drag.startY - e.clientY), PANEL_MIN_HEIGHT, maxHeight));
+        }
+    }, []);
+
+    const endPanelResize = useCallback(() => {
+        resizeDrag.current = null;
+        window.removeEventListener('pointermove', handlePanelResizeMove);
+    }, [handlePanelResizeMove]);
+
+    const startPanelResize = useCallback(
+        (edge: 'left' | 'top') =>
+            (e: React.PointerEvent) => {
+                e.preventDefault();
+                const panel = panelRef.current;
+                if (!panel) return;
+                const rect = panel.getBoundingClientRect();
+                resizeDrag.current = {
+                    edge,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    startWidth: rect.width,
+                    startHeight: rect.height,
+                };
+                window.addEventListener('pointermove', handlePanelResizeMove);
+                window.addEventListener('pointerup', endPanelResize, { once: true });
+            },
+        [handlePanelResizeMove, endPanelResize]
+    );
+
+    useEffect(() => {
+        return () => {
+            window.removeEventListener('pointermove', handlePanelResizeMove);
+            window.removeEventListener('pointerup', endPanelResize);
+        };
+    }, [handlePanelResizeMove, endPanelResize]);
+
+    const toggleFavorite = (trackId: string) => {
+        setFavorites((prev) =>
+            prev.includes(trackId)
+                ? prev.filter((id) => id !== trackId)
+                : [...prev, trackId]
+        );
+    };
+
+    const realMusicTracks = playlist.filter((t) => t.id !== 'no-audio');
+    const hasLibrary = realMusicTracks.length > 0 || soundEffectsList.length > 0;
+    const favoriteTracks = useMemo(() => {
+        if (favorites.length === 0) return [];
+        const byId = new Map(playlist.map((t) => [t.id, t]));
+        return favorites
+            .map((id) => byId.get(id))
+            .filter((t): t is AudioTrack => Boolean(t));
+    }, [favorites, playlist]);
+
     // Toggle folder expansion
     const toggleFolder = (folderPath: string) => {
         setExpandedFolders(prev => ({
@@ -280,48 +483,92 @@ export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
     }, [currentTrack, isPlaying]);
 
     // Recursive component to render folder structure
+    const renderTrackRow = (track: AudioTrack, type: 'music' | 'effect') => {
+        const isCurrent = currentTrack?.id === track.id;
+        const isFavorite = favorites.includes(track.id);
+        const playable = Boolean(track.url);
+        return (
+            <div
+                key={track.id}
+                className={cn(
+                    'group flex items-center gap-1 rounded-md px-2 py-1.5 text-xs transition-colors',
+                    isCurrent
+                        ? 'bg-amber-500/10 ring-1 ring-amber-500/25'
+                        : 'hover:bg-muted/50',
+                    !playable && 'opacity-40'
+                )}
+            >
+                <button
+                    type="button"
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    onClick={() => (type === 'music' ? playTrack(track) : playSoundEffect(track))}
+                    disabled={!playable}
+                >
+                    {isCurrent && isPlaying ? (
+                        <EqualizerBars playing />
+                    ) : isCurrent ? (
+                        <Pause className="h-3 w-3 shrink-0 text-amber-400" />
+                    ) : (
+                        <Play className="h-3 w-3 shrink-0 text-muted-foreground transition-colors group-hover:text-amber-400" />
+                    )}
+                    <span className={cn('flex-1 truncate', isCurrent ? 'font-medium text-amber-300' : 'text-foreground/90')}>
+                        {track.name}
+                    </span>
+                    {track.duration ? (
+                        <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+                            {formatDuration(track.duration)}
+                        </span>
+                    ) : null}
+                </button>
+                {type === 'music' && playable && (
+                    <button
+                        type="button"
+                        className={cn(
+                            'shrink-0 rounded p-0.5 transition-opacity',
+                            isFavorite
+                                ? 'text-amber-400'
+                                : 'text-muted-foreground opacity-0 hover:text-amber-300 group-hover:opacity-100'
+                        )}
+                        onClick={() => toggleFavorite(track.id)}
+                        title={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+                        aria-label={isFavorite ? `Remove ${track.name} from favorites` : `Add ${track.name} to favorites`}
+                        aria-pressed={isFavorite}
+                    >
+                        {isFavorite ? (
+                            <Star className="h-3.5 w-3.5 fill-amber-400" />
+                        ) : (
+                            <StarOff className="h-3.5 w-3.5" />
+                        )}
+                    </button>
+                )}
+            </div>
+        );
+    };
+
     const renderFolder = (folder: AudioFolder, path: string, type: 'music' | 'effect') => {
         const folderPath = path ? `${path}/${folder.name}` : folder.name;
         // Keep Music and Effects categories expanded, but collapse others by default
         const isExpanded = folder.name === 'Music' || folder.name === 'Effects' || expandedFolders[folderPath] === true;
+        const tracks = folder.tracks.filter((t) => t.id !== 'no-audio');
 
         return (
             <div key={folderPath} className="ml-1">
                 {/* Folder name with expand/collapse toggle */}
                 {folder.name !== 'Music' && folder.name !== 'Effects' && (
                     <div
-                        className="flex items-center gap-1 cursor-pointer text-xs text-zinc-400 hover:text-zinc-300 mt-1"
+                        className="mt-1 flex cursor-pointer items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
                         onClick={() => toggleFolder(folderPath)}
                     >
                         {isExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-                        <Folder className="h-3 w-3 mr-1" />
+                        <Folder className="mr-1 h-3 w-3 text-amber-500/70" />
                         {folder.name}
                     </div>
                 )}
 
                 {/* Folder contents (if expanded) */}
                 {isExpanded && (
-                    <div className="ml-4">
-                        {/* Tracks in this folder */}
-                        <div className="grid grid-cols-1 gap-1">
-                            {folder.tracks.map(track => (
-                                <Button
-                                    key={track.id}
-                                    variant="outline"
-                                    size="sm"
-                                    className={cn("h-8 text-xs justify-start overflow-hidden",
-                                        currentTrack?.id === track.id && isPlaying && "bg-zinc-700/50")}
-                                    onClick={() => type === 'music' ? playTrack(track) : playSoundEffect(track)}
-                                    disabled={!track.url}
-                                >
-                                    <span className="truncate">
-                                        {track.name} {track.duration && `(${formatDuration(track.duration)})`}
-                                    </span>
-                                </Button>
-                            ))}
-                        </div>
-
-                        {/* Subfolders */}
+                    <div className={cn('space-y-0.5', path ? 'ml-3 border-l border-border/40 pl-1.5' : '')}>
+                        {tracks.map((track) => renderTrackRow(track, type))}
                         {Object.values(folder.subfolders).map(subfolder =>
                             renderFolder(subfolder, folderPath, type)
                         )}
@@ -707,235 +954,272 @@ export const Soundboard: React.FC<SoundboardProps> = ({ isOpen, onClose }) => {
 
     return (
         <div className="fixed bottom-20 right-4 z-[1000]">
-            <div className="glass-panel glass-panel-scroll w-80 rounded-lg p-4 max-h-[70vh] overflow-y-auto">
-                <div className="mb-4 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                        <Music className="h-4 w-4 text-muted-foreground" />
-                        <span className="text-sm font-medium text-foreground">Soundboard</span>
+            <div
+                ref={panelRef}
+                className="glass-panel relative flex flex-col overflow-hidden rounded-xl shadow-lg"
+                style={{
+                    width: panelWidth ?? 320,
+                    height: panelHeight ?? undefined,
+                    maxHeight: panelHeight === null ? '70vh' : undefined,
+                }}
+            >
+                {/* Resize handles (panel is anchored bottom-right) */}
+                <div
+                    className="absolute inset-x-0 top-0 z-10 h-1.5 cursor-row-resize touch-none transition-colors hover:bg-amber-400/40"
+                    onPointerDown={startPanelResize('top')}
+                    title="Drag to resize height"
+                />
+                <div
+                    className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize touch-none transition-colors hover:bg-amber-400/40"
+                    onPointerDown={startPanelResize('left')}
+                    title="Drag to resize width"
+                />
+                <GripHorizontal className="pointer-events-none absolute left-1 top-1 z-10 h-3 w-3 text-muted-foreground/40" />
+
+                {/* Header */}
+                <div className="flex shrink-0 items-center gap-2 border-b border-border/50 px-4 py-3">
+                    <div className="rounded-md bg-amber-500/15 p-1.5">
+                        <Music className="h-4 w-4 text-amber-400" />
                     </div>
-                    <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold text-foreground">Soundboard</span>
+                    <div className="ml-auto flex items-center gap-1">
                         <Button
                             variant="ghost"
                             size="sm"
-                            className="h-6 w-6 p-0"
+                            className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
                             onClick={loadAudioFiles}
-                            title="Refresh Audio Files"
+                            title="Refresh audio files"
+                            aria-label="Refresh audio files"
                         >
-                            <RefreshCw className="h-3 w-3" />
+                            <RefreshCw className="h-3.5 w-3.5" />
                         </Button>
                         <Button
                             variant="ghost"
                             size="sm"
-                            className="px-2 h-6 text-xs"
+                            className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
                             onClick={stopAllEffects}
+                            title="Stop all sounds"
+                            aria-label="Stop all sounds"
                         >
-                            Stop All
+                            <Square className="h-3.5 w-3.5" />
                         </Button>
                         <Button
                             variant="ghost"
                             size="sm"
-                            className="h-6 w-6 p-0"
+                            className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
                             onClick={onClose}
+                            title="Close soundboard"
+                            aria-label="Close soundboard"
                         >
-                            ×
+                            <X className="h-3.5 w-3.5" />
                         </Button>
                     </div>
                 </div>
 
-                <div className="space-y-4">
-                    {/* Current Track Info */}
-                    {currentTrack && (
-                        <div className="text-xs text-zinc-400 truncate">
-                            Now Playing: {currentTrack.name}
-                        </div>
-                    )}
+                {/* Scrollable content */}
+                <div className="glass-panel-scroll flex-1 space-y-4 overflow-y-auto px-4 py-3">
 
-                    {/* Audio Player Controls with Seek Bar */}
-                    <div className="space-y-2">
-                        {/* Seek Bar */}
-                        <div className="flex items-center gap-2 text-xs text-zinc-500">
-                            <span>{formatDuration(currentTime)}</span>
-                            <div className="relative flex-1 h-2 bg-zinc-700 rounded-lg overflow-hidden cursor-pointer">
-                                <div
-                                    className="w-full h-full absolute z-10"
-                                    onClick={(e) => {
-                                        if (currentTrack?.duration && currentTrack.duration > 0) {
-                                            const rect = e.currentTarget.getBoundingClientRect();
-                                            const pos = (e.clientX - rect.left) / rect.width;
-                                            // Ensure pos is between 0 and 1
-                                            const normalizedPos = Math.max(0, Math.min(1, pos));
-                                            seekTo(normalizedPos * currentTrack.duration);
-                                        }
-                                    }}
-                                />
-                                {currentTrack?.duration && (
-                                    <div
-                                        className="h-full bg-zinc-500 absolute pointer-events-none"
-                                        style={{ width: `${(currentTime / currentTrack.duration) * 100}%` }}
-                                    />
-                                )}
-                                <div
-                                    className="h-4 w-4 rounded-full bg-white absolute top-1/2 transform -translate-y-1/2 -ml-2 shadow-md pointer-events-none"
-                                    style={{
-                                        left: currentTrack?.duration ? `${(currentTime / currentTrack.duration) * 100}%` : 0
-                                    }}
-                                />
-                            </div>
-                            <span>{formatDuration(currentTrack?.duration)}</span>
-                        </div>
-
-                        {/* Playback Controls */}
-                        <div className="flex items-center justify-center gap-2">
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-8 w-8 p-0"
-                                onClick={playPrevious}
-                                disabled={playlist.length === 0}
-                            >
-                                <SkipBack className="h-4 w-4" />
-                            </Button>
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                className="h-8 w-8 p-0"
-                                onClick={togglePlay}
-                                disabled={!currentTrack || !currentTrack.url}
-                            >
-                                {isPlaying ? (
-                                    <Pause className="h-4 w-4" />
-                                ) : (
-                                    <Play className="h-4 w-4" />
-                                )}
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-8 w-8 p-0"
-                                onClick={playNext}
-                                disabled={playlist.length === 0}
-                            >
-                                <SkipForward className="h-4 w-4" />
-                            </Button>
-                        </div>
-                    </div>
-
-                    {/* Loading State */}
                     {loading && (
-                        <div className="text-center py-2">
-                            <RefreshCw className="h-4 w-4 animate-spin mx-auto" />
-                            <div className="text-xs text-zinc-400 mt-1">Loading audio files...</div>
+                        <div className="flex items-center justify-center gap-2 py-3 text-xs text-muted-foreground">
+                            <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                            Loading audio files…
                         </div>
                     )}
 
-                    {/* Music Tracks (Folder Structure) */}
-                    <div className="space-y-2">
-                        <div className="text-xs font-medium text-zinc-400">Background Music</div>
-                        <div className="max-h-40 overflow-y-auto pr-1">
-                            {renderFolder(folderStructure.music, '', 'music')}
-                        </div>
-                    </div>
-
-                    {/* Sound Effects (Folder Structure) */}
-                    <div className="space-y-2">
-                        <div className="text-xs font-medium text-zinc-400">Sound Effects</div>
-                        <div className="max-h-40 overflow-y-auto pr-1">
-                            {renderFolder(folderStructure.effects, '', 'effect')}
-                        </div>
-                    </div>
-
-                    {/* Volume Controls Section at the bottom */}
-                    <div className="pt-2 border-t border-zinc-800 mt-2">
-                        <div
-                            className="flex items-center gap-2 cursor-pointer hover:bg-zinc-800/50 px-2 py-1 rounded-md"
-                            onClick={() => setVolumeControlsVisible(!volumeControlsVisible)}
-                        >
-                            {volumeControlsVisible ?
-                                <ChevronDown className="h-4 w-4 text-zinc-400" /> :
-                                <ChevronRight className="h-4 w-4 text-zinc-400" />
-                            }
-                            <div className="text-xs font-medium text-zinc-400">Volume Controls</div>
-                            {!volumeControlsVisible && (
-                                <div className="ml-auto flex items-center">
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        className="h-6 w-6 p-0"
+                    {/* Player card: now playing + seek + transport */}
+                    {currentTrack && (
+                        <div className="space-y-2.5 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2.5">
+                            <div className="flex min-w-0 items-center gap-2">
+                                <EqualizerBars playing={isPlaying} />
+                                <span className="flex-1 truncate text-xs font-medium text-foreground">
+                                    {currentTrack.name}
+                                </span>
+                            </div>
+                            <div className="flex items-center gap-2 text-[10px] tabular-nums text-muted-foreground">
+                                <span className="w-8 shrink-0 text-right">{formatDuration(currentTime)}</span>
+                                <div
+                                    ref={seekBarRef}
+                                    className="group relative flex h-3 flex-1 cursor-pointer items-center"
+                                    onMouseDown={() => setIsDragging(true)}
+                                >
+                                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted-foreground/25">
+                                        {currentTrack.duration ? (
+                                            <div
+                                                className="h-full rounded-full bg-amber-500"
+                                                style={{ width: `${(currentTime / currentTrack.duration) * 100}%` }}
+                                            />
+                                        ) : null}
+                                    </div>
+                                    {currentTrack.duration ? (
+                                        <div
+                                            className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 rounded-full border border-amber-200/60 bg-amber-400 opacity-0 shadow transition-opacity group-hover:opacity-100"
+                                            style={{ left: `${(currentTime / currentTrack.duration) * 100}%` }}
+                                        />
+                                    ) : null}
+                                    <div
+                                        className="absolute inset-0"
                                         onClick={(e) => {
-                                            e.stopPropagation();
-                                            setIsMuted(!isMuted);
+                                            if (currentTrack.duration && currentTrack.duration > 0) {
+                                                const rect = e.currentTarget.getBoundingClientRect();
+                                                const pos = (e.clientX - rect.left) / rect.width;
+                                                // Ensure pos is between 0 and 1
+                                                const normalizedPos = Math.max(0, Math.min(1, pos));
+                                                seekTo(normalizedPos * currentTrack.duration);
+                                            }
                                         }}
-                                    >
-                                        {isMuted ? (
-                                            <VolumeX className="h-3 w-3 text-zinc-500" />
-                                        ) : (
-                                            <Volume2 className="h-3 w-3 text-zinc-500" />
-                                        )}
-                                    </Button>
+                                    />
                                 </div>
+                                <span className="w-8 shrink-0">{formatDuration(currentTrack.duration)}</span>
+                            </div>
+                            <div className="flex items-center justify-center gap-3">
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-8 w-8 rounded-full p-0 text-muted-foreground hover:text-foreground"
+                                    onClick={playPrevious}
+                                    disabled={playlist.length === 0}
+                                >
+                                    <SkipBack className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button
+                                    size="sm"
+                                    className="h-9 w-9 rounded-full bg-amber-500 p-0 text-zinc-950 shadow-md hover:bg-amber-400"
+                                    onClick={togglePlay}
+                                    disabled={!currentTrack.url}
+                                >
+                                    {isPlaying ? (
+                                        <Pause className="h-4 w-4" />
+                                    ) : (
+                                        <Play className="h-4 w-4" />
+                                    )}
+                                </Button>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-8 w-8 rounded-full p-0 text-muted-foreground hover:text-foreground"
+                                    onClick={playNext}
+                                    disabled={playlist.length === 0}
+                                >
+                                    <SkipForward className="h-3.5 w-3.5" />
+                                </Button>
+                            </div>
+                        </div>
+                    )}
+
+                    {!loading && !hasLibrary && (
+                        <div className="flex flex-col items-center gap-2 py-8 text-center">
+                            <Music className="h-7 w-7 text-muted-foreground/50" />
+                            <p className="text-xs text-muted-foreground">No audio files yet.</p>
+                            <p className="max-w-52 text-[11px] text-muted-foreground/70">
+                                Add files to the server sound library, then hit refresh.
+                            </p>
+                        </div>
+                    )}
+
+                    {hasLibrary && favoriteTracks.length > 0 && (
+                        <div className="space-y-1.5">
+                            <SectionHeader
+                                icon={<Star className="h-3.5 w-3.5 text-amber-400" />}
+                                label="Favorites"
+                                count={favoriteTracks.length}
+                            />
+                            <div className="space-y-0.5">
+                                {favoriteTracks.map((track) => renderTrackRow(track, 'music'))}
+                            </div>
+                        </div>
+                    )}
+
+                    {hasLibrary && (
+                        <div className="space-y-1.5">
+                            <SectionHeader
+                                icon={<ListMusic className="h-3.5 w-3.5 text-amber-400/80" />}
+                                label="Background Music"
+                                count={realMusicTracks.length}
+                            />
+                            {realMusicTracks.length === 0 ? (
+                                <p className="px-2 py-1 text-[11px] text-muted-foreground/70">No tracks yet.</p>
+                            ) : (
+                                renderFolder(folderStructure.music, '', 'music')
                             )}
                         </div>
+                    )}
 
-                        {volumeControlsVisible && (
-                            <div className="space-y-2 mt-2 pl-2 pr-1 py-1 bg-zinc-800/30 rounded-md">
-                                <div className="flex items-center gap-2">
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        className="h-6 w-6 p-0"
-                                        onClick={() => setIsMuted(!isMuted)}
-                                    >
-                                        {isMuted ? (
-                                            <VolumeX className="h-3 w-3" />
-                                        ) : (
-                                            <Volume2 className="h-3 w-3" />
-                                        )}
-                                    </Button>
-                                    <div className="flex-1">
-                                        <div className="text-xs text-zinc-400 mb-1">Master Volume</div>
-                                        <input
-                                            type="range"
-                                            min="0"
-                                            max="100"
-                                            value={volume}
-                                            onChange={(e) => setVolume(parseInt(e.target.value))}
-                                            className="w-full h-1 bg-zinc-700 rounded-lg appearance-none cursor-pointer"
-                                        />
-                                    </div>
-                                </div>
+                    {hasLibrary && (
+                        <div className="space-y-1.5">
+                            <SectionHeader
+                                icon={<Zap className="h-3.5 w-3.5 text-amber-400/80" />}
+                                label="Sound Effects"
+                                count={soundEffectsList.length}
+                            />
+                            {soundEffectsList.length === 0 ? (
+                                <p className="px-2 py-1 text-[11px] text-muted-foreground/70">No effects yet.</p>
+                            ) : (
+                                renderFolder(folderStructure.effects, '', 'effect')
+                            )}
+                        </div>
+                    )}
 
-                                <div className="flex items-center gap-2">
-                                    <Music className="h-3 w-3 text-zinc-400 ml-1" />
-                                    <div className="flex-1">
-                                        <div className="text-xs text-zinc-400 mb-1">Background Music</div>
-                                        <input
-                                            type="range"
-                                            min="0"
-                                            max="100"
-                                            value={backgroundVolume}
-                                            onChange={(e) => setBackgroundVolume(parseInt(e.target.value))}
-                                            className="w-full h-1 bg-zinc-700 rounded-lg appearance-none cursor-pointer"
-                                        />
-                                    </div>
-                                </div>
+                </div>
 
-                                <div className="flex items-center gap-2">
-                                    <Volume2 className="h-3 w-3 text-zinc-400 ml-1" />
-                                    <div className="flex-1">
-                                        <div className="text-xs text-zinc-400 mb-1">Sound Effects</div>
-                                        <input
-                                            type="range"
-                                            min="0"
-                                            max="100"
-                                            value={effectsVolume}
-                                            onChange={(e) => setEffectsVolume(parseInt(e.target.value))}
-                                            className="w-full h-1 bg-zinc-700 rounded-lg appearance-none cursor-pointer"
-                                        />
-                                    </div>
-                                </div>
-                            </div>
-                        )}
+                {/* Volume footer (pinned) */}
+                <div className="shrink-0 border-t border-border/50">
+                    <div className="flex items-center gap-1 px-3 py-2">
+                        <button
+                            type="button"
+                            className="flex flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                            onClick={() => setVolumeControlsVisible(!volumeControlsVisible)}
+                            aria-expanded={volumeControlsVisible}
+                        >
+                            {volumeControlsVisible ? (
+                                <ChevronDown className="h-3.5 w-3.5" />
+                            ) : (
+                                <ChevronRight className="h-3.5 w-3.5" />
+                            )}
+                            <Volume2 className={cn('h-3.5 w-3.5', isMuted ? 'text-muted-foreground/60' : 'text-amber-400')} />
+                            <span className="font-medium">Volume</span>
+                            {!volumeControlsVisible && (
+                                <span className="ml-auto text-[10px] tabular-nums">
+                                    {isMuted ? 'muted' : `${volume}%`}
+                                </span>
+                            )}
+                        </button>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 w-7 shrink-0 p-0"
+                            onClick={() => setIsMuted(!isMuted)}
+                            title={isMuted ? 'Unmute' : 'Mute'}
+                            aria-label={isMuted ? 'Unmute' : 'Mute'}
+                        >
+                            {isMuted ? (
+                                <VolumeX className="h-3.5 w-3.5 text-red-400/80" />
+                            ) : (
+                                <Volume2 className="h-3.5 w-3.5 text-muted-foreground" />
+                            )}
+                        </Button>
                     </div>
+                    {volumeControlsVisible && (
+                        <div className="space-y-2.5 px-4 pb-3 pt-1">
+                            <VolumeRow
+                                icon={<Music className="h-3 w-3" />}
+                                label="Master"
+                                value={volume}
+                                onChange={setVolume}
+                            />
+                            <VolumeRow
+                                icon={<ListMusic className="h-3 w-3" />}
+                                label="Background Music"
+                                value={backgroundVolume}
+                                onChange={setBackgroundVolume}
+                            />
+                            <VolumeRow
+                                icon={<Volume2 className="h-3 w-3" />}
+                                label="Sound Effects"
+                                value={effectsVolume}
+                                onChange={setEffectsVolume}
+                            />
+                        </div>
+                    )}
                 </div>
             </div>
         </div>

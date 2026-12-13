@@ -2,7 +2,7 @@
 This module contains the scene models.
 """
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -34,6 +34,18 @@ class TableDisplay(BaseModel):
 
     handout: TableHandout | None = None
     auto_show_monster_art: bool = Field(default=False, alias="autoShowMonsterArt")
+
+
+class CompassSettings(BaseModel):
+    """DM-configurable compass rose overlay for a scene."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    visible: bool = True
+    corner: Literal["top-left", "top-right", "bottom-left", "bottom-right"] = (
+        "top-right"
+    )
+    rotation: int = 0
 
 
 class SceneData(BaseModel):
@@ -72,6 +84,7 @@ class SceneData(BaseModel):
         alias="fogOfWar",
     )
     table_display: TableDisplay | None = Field(default=None, alias="tableDisplay")
+    compass: CompassSettings | None = None
 
 
 class FolderCreateRequest(BaseModel):

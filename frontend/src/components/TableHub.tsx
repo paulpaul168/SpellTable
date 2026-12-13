@@ -11,6 +11,7 @@ import type { InitiativeEntry, Scene, TableDisplay } from '@/types/map';
 import { InitiativeViewerPanel } from '@/components/InitiativeViewerPanel';
 import { AuthedImage } from '@/components/AuthedImage';
 import { ViewerPlayArea } from '@/components/ViewerPlayArea';
+import { RippleViewer } from '@/components/RippleViewer';
 import { Button } from '@/components/ui/button';
 import { websocketService } from '@/services/websocket';
 import { monsterImageUrl } from '@/services/monster_service';
@@ -82,9 +83,18 @@ function SpellSlotPips({ entry }: { entry: InitiativeEntry }) {
 interface TableHubProps {
     scene: Scene;
     connectionStatus: string;
+    /** DM blanked the presentation — black out the whole hub. */
+    isBlanked?: boolean;
+    /** DM rotated the presentation 180° for a shared screen. */
+    isRotated?: boolean;
 }
 
-export function TableHub({ scene, connectionStatus }: TableHubProps) {
+export function TableHub({
+    scene,
+    connectionStatus,
+    isBlanked = false,
+    isRotated = false,
+}: TableHubProps) {
     const [focusedId, setFocusedId] = useState<string | null>(null);
     const [isFullscreen, setIsFullscreen] = useState(false);
     const playAreaRef = useRef<HTMLDivElement>(null);
@@ -272,7 +282,10 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
 
     if (showMapStage) {
         return (
-            <div className="dark relative flex h-dvh w-dvw flex-col overflow-hidden bg-gameboard text-foreground">
+            <div
+                className="dark relative flex h-dvh w-dvw flex-col overflow-hidden bg-gameboard text-foreground"
+                style={{ transform: isRotated ? 'rotate(180deg)' : undefined }}
+            >
                 <div className="absolute right-4 top-4 z-[1100]">{chromeControls}</div>
                 <div className="flex min-h-0 flex-1 items-center justify-center p-4 lg:p-6">
                     <div
@@ -291,6 +304,20 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
                         />
                     </div>
                 </div>
+
+                <RippleViewer
+                    hidden={isBlanked}
+                    gridSettings={scene.gridSettings}
+                    playAreaRef={playAreaRef}
+                    mapCount={scene.maps?.length ?? 0}
+                />
+                {isBlanked && (
+                    <div className="absolute inset-0 z-[9999] flex items-center justify-center bg-black">
+                        <p className="text-sm text-zinc-400">
+                            Waiting for presentation to resume…
+                        </p>
+                    </div>
+                )}
             </div>
         );
     }
@@ -362,7 +389,10 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
     );
 
     return (
-        <div className="dark relative flex h-dvh w-dvw flex-col overflow-hidden bg-gameboard text-foreground">
+        <div
+            className="dark relative flex h-dvh w-dvw flex-col overflow-hidden bg-gameboard text-foreground"
+            style={{ transform: isRotated ? 'rotate(180deg)' : undefined }}
+        >
             <div
                 className={cn(
                     'flex min-h-0 flex-1 gap-4 p-4 lg:gap-6 lg:p-6',
@@ -429,6 +459,20 @@ export function TableHub({ scene, connectionStatus }: TableHubProps) {
                         End Turn
                         <SkipForward className="h-6 w-6" />
                     </Button>
+                </div>
+            )}
+
+            <RippleViewer
+                hidden={isBlanked}
+                gridSettings={scene.gridSettings}
+                playAreaRef={playAreaRef}
+                mapCount={scene.maps?.length ?? 0}
+            />
+            {isBlanked && (
+                <div className="absolute inset-0 z-[9999] flex items-center justify-center bg-black">
+                    <p className="text-sm text-zinc-400">
+                        Waiting for presentation to resume…
+                    </p>
                 </div>
             )}
         </div>

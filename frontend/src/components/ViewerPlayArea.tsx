@@ -7,6 +7,7 @@ import { InitiativeIndicator } from '@/components/InitiativeIndicator';
 import { AoEMarker } from '@/components/AoEMarker';
 import { FogOfWar } from '@/components/FogOfWar';
 import { CombatantToken } from '@/components/CombatantToken';
+import { CompassRose } from '@/components/CompassRose';
 import { TokenMovementTrail } from '@/components/TokenMovementTrail';
 import { NightModeOverlay } from '@/components/NightModeOverlay';
 import { useNightMode } from '@/hooks/useNightMode';
@@ -267,6 +268,14 @@ export function ViewerPlayArea({
                         opacity: scene.gridSettings.gridOpacity || 0.5,
                         zIndex: playAreaLayerZIndex(scene.maps?.length ?? 0, 'grid'),
                     }}
+                />
+            )}
+
+            {scene.compass && scene.compass.visible !== false && (
+                <CompassRose
+                    corner={scene.compass.corner}
+                    rotation={scene.compass.rotation}
+                    zIndex={playAreaLayerZIndex(scene.maps?.length ?? 0, 'compass')}
                 />
             )}
 

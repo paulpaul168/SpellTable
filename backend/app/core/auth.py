@@ -54,7 +54,11 @@ def verify_token(token: str) -> TokenData | None:
         raw_sub = payload.get("sub")
         if not isinstance(raw_sub, str):
             return None
-        token_data = TokenData(username=raw_sub)
+        raw_role = payload.get("role")
+        token_data = TokenData(
+            username=raw_sub,
+            role=raw_role if isinstance(raw_role, str) else None,
+        )
         return token_data
     except JWTError:
         return None

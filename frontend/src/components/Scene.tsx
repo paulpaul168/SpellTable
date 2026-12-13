@@ -36,6 +36,7 @@ import {
     ScreenShare,
     ScreenShareOff,
     Sparkles,
+    Compass,
 } from 'lucide-react';
 import {
     Dialog,
@@ -110,6 +111,8 @@ import { DisplayCalculator } from './DisplayCalculator';
 import { BackupDialog } from './BackupDialog';
 import { GameboardMenu } from './GameboardMenu';
 import { NightModeOverlay } from './NightModeOverlay';
+import { CompassRose } from './CompassRose';
+import { CompassSettingsDialog } from './CompassSettingsDialog';
 import { useNightMode } from '@/hooks/useNightMode';
 import { playAreaLayerZIndex } from '@/utils/playAreaLayers';
 import { MoveEverythingDialog } from './MoveEverythingDialog';
@@ -276,7 +279,38 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
     const [mapArtRevision, setMapArtRevision] = useState(0);
     const [isDisplayCalculatorOpen, setIsDisplayCalculatorOpen] = useState(false);
     const [isGridSettingsOpen, setIsGridSettingsOpen] = useState(false);
+    const [isCompassDialogOpen, setIsCompassDialogOpen] = useState(false);
+    const [isPresenceDialogOpen, setIsPresenceDialogOpen] = useState(false);
+    const [connectedClients, setConnectedClients] = useState<
+        { username: string; role: string | null }[]
+    >([]);
     const [isBackupDialogOpen, setIsBackupDialogOpen] = useState(false);
+
+    // Live presence: track websocket clients connected to this session.
+    useEffect(() => {
+        const unsubscribe = websocketService.addListener((data) => {
+            if (data.type === 'presence' && Array.isArray(data.clients)) {
+                setConnectedClients(
+                    data.clients as { username: string; role: string | null }[]
+                );
+            }
+        });
+        return unsubscribe;
+    }, []);
+
+    const connectedClientsByName = useMemo(() => {
+        type GroupedClient = { role: string | null; count: number };
+        const grouped: Record<string, GroupedClient> = {};
+        for (const client of connectedClients) {
+            const existing = grouped[client.username];
+            if (existing) {
+                existing.count += 1;
+            } else {
+                grouped[client.username] = { role: client.role, count: 1 };
+            }
+        }
+        return Object.entries(grouped);
+    }, [connectedClients]);
     const [hideInvisibleMaps, setHideInvisibleMaps] = useState(true);
     const [highlightedMarkerId, setHighlightedMarkerId] = useState<string | null>(null);
     const [highlightedFogOfWarId, setHighlightedFogOfWarId] = useState<string | null>(null);
@@ -438,10 +472,11 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         const unsubscribe = websocketService.addListener((data) => {
             if (data.type === 'scene_update' && data.scene) {
                 const incomingScene = data.scene;
+                const incomingMaps = incomingScene.maps || [];
                 const currentActiveMapId = sceneRef.current.activeMapId;
 
                 if (currentActiveMapId && currentActiveMapId !== incomingScene.activeMapId) {
-                    const hasCurrentMapInIncoming = incomingScene.maps.some(
+                    const hasCurrentMapInIncoming = incomingMaps.some(
                         (m) =>
                             mapKeyOf(m) === currentActiveMapId ||
                             m.name === currentActiveMapId,
@@ -462,7 +497,7 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                     }
                 }
 
-                const maps = data.scene.maps || [];
+                const maps = incomingMaps;
                 setScene(
                     applySceneWithAoEMigration({
                         ...data.scene,
@@ -475,6 +510,8 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                             showGrid: true,
                             gridSize: 50
                         },
+                        initiativeOrder: data.scene.initiativeOrder || [],
+                        images: data.scene.images || [],
                         aoeMarkers: data.scene.aoeMarkers || [],
                         fogOfWar: data.scene.fogOfWar || []
                     })
@@ -893,6 +930,10 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
         };
         setScene(updatedScene);
         websocketService.sendSceneUpdate(updatedScene);
+    };
+
+    const handleUpdateCompass = (compass: NonNullable<SceneType['compass']>) => {
+        applyScenePatch((prev) => ({ ...prev, compass }));
     };
 
     const handleUpdateGridSettings = (newGridSettings: any) => {
@@ -2067,6 +2108,15 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                     />
                 )}
 
+                {/* Compass Rose overlay — topmost screen-space chrome */}
+                {scene.compass && scene.compass.visible !== false && (
+                    <CompassRose
+                        corner={scene.compass.corner}
+                        rotation={scene.compass.rotation}
+                        zIndex={playAreaLayerZIndex(scene.maps?.length ?? 0, 'compass')}
+                    />
+                )}
+
                 {!isAdmin && scene.showCurrentPlayer && (
                     <InitiativeIndicator
                         initiativeOrder={scene.initiativeOrder}
@@ -2173,6 +2223,7 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                         isAdmin={isAdmin}
                         entries={scene.initiativeOrder}
                         encounterHistory={scene.encounterHistory || []}
+                        sceneName={scene.name}
                         onEncounterUpdate={handleEncounterUpdate}
                         showCurrentPlayer={scene.showCurrentPlayer}
                         onToggleCurrentPlayer={handleToggleCurrentPlayer}
@@ -2254,9 +2305,12 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                                     <Users className="h-4 w-4 text-muted-foreground" />
                                     <span className="text-xs font-medium text-foreground">Players</span>
                                 </div>
-                                <DropdownMenuItem className="text-xs cursor-pointer">
+                                <DropdownMenuItem
+                                    className="text-xs cursor-pointer"
+                                    onClick={() => setIsPresenceDialogOpen(true)}
+                                >
                                     <Users className="h-4 w-4 mr-2" />
-                                    Connected Players (1)
+                                    Connected Players ({connectedClients.length})
                                 </DropdownMenuItem>
                                 <DropdownMenuItem
                                     className="text-xs cursor-pointer"
@@ -2419,6 +2473,13 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                                     >
                                         <Settings className="h-4 w-4 mr-2" />
                                         Grid Settings
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                        className="text-xs cursor-pointer"
+                                        onClick={() => setIsCompassDialogOpen(true)}
+                                    >
+                                        <Compass className="h-4 w-4 mr-2" />
+                                        Compass
                                     </DropdownMenuItem>
                                 </div>
                             </div>
@@ -2763,6 +2824,62 @@ export const Scene: React.FC<SceneProps> = ({ initialScene, isAdmin = false, ini
                 gridSettings={scene.gridSettings}
                 onApplyGridSize={(size) => handleUpdateGridSettings({ gridSize: size })}
                 onUpdateGridSettings={handleUpdateGridSettings}
+            />
+
+            {/* Connected Players Dialog */}
+            <Dialog
+                open={isPresenceDialogOpen}
+                onOpenChange={setIsPresenceDialogOpen}
+            >
+                <DialogContent className="max-w-sm">
+                    <DialogHeader>
+                        <DialogTitle>Connected players</DialogTitle>
+                        <DialogDescription>
+                            Live connections to this session.
+                        </DialogDescription>
+                    </DialogHeader>
+                    {connectedClients.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">
+                            No clients connected right now.
+                        </p>
+                    ) : (
+                        <ul className="space-y-1.5">
+                            {connectedClientsByName.map(([username, info]) => (
+                                <li
+                                    key={username}
+                                    className="flex items-center gap-2 rounded-md border border-border/50 px-2.5 py-1.5 text-sm"
+                                >
+                                    <span className="flex-1 truncate font-medium text-foreground">
+                                        {username}
+                                        {info.count > 1 && (
+                                            <span className="ml-1.5 text-xs text-muted-foreground">
+                                                ×{info.count}
+                                            </span>
+                                        )}
+                                    </span>
+                                    <span
+                                        className={cn(
+                                            'rounded-md px-1.5 py-0.5 text-[10px] font-medium',
+                                            info.role === 'admin'
+                                                ? 'bg-amber-500/15 text-amber-500'
+                                                : 'bg-muted/60 text-muted-foreground'
+                                        )}
+                                    >
+                                        {info.role || 'member'}
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </DialogContent>
+            </Dialog>
+
+            {/* Compass Settings Dialog */}
+            <CompassSettingsDialog
+                open={isCompassDialogOpen}
+                onClose={() => setIsCompassDialogOpen(false)}
+                compass={scene.compass}
+                onUpdate={handleUpdateCompass}
             />
 
             {/* Backup Dialog */}

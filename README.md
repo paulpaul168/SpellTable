@@ -8,11 +8,12 @@ A modern, local web-based virtual tabletop for in-person D&D sessions with a phy
 
 ## Screenshots
 
+<!-- readme-screenshots:start -->
 ### Player view (TV / table display)
 
 ![Player View](screenshots/screenshot_viewer.png)
 
-*Player-facing map with AoE markers and grid—intended for a TV or table screen.*
+*Player-facing map with grid, compass, tokens and AoE markers — intended for a TV or table screen.*
 
 ### Admin view (DM controls)
 
@@ -30,7 +31,50 @@ A modern, local web-based virtual tabletop for in-person D&D sessions with a phy
 
 ![Initiative Order](screenshots/screenshot_ini.png)
 
-*Initiative sidebar with combatant tokens, HP tracking, and encounter history.*
+*Initiative tracker with HP and turn order, plus the encounter history log — exportable as Markdown.*
+
+### Table hub (shared screen)
+
+![Table Hub](screenshots/screenshot_table.png)
+
+*The shared table screen: the initiative list beside the current combatant's art — exactly what the players see.*
+
+### Map library
+
+![Map Library](screenshots/screenshot_map_library.png)
+
+*Map catalog with folders, search and overview thumbnails — uploads are tile-pyramided for 4K pan/zoom.*
+
+### Campaign selector
+
+![Campaign Selector](screenshots/screenshot_campaigns.png)
+
+*Campaigns double as diary containers: notes, images and the tavern simulation live behind one card.*
+
+### Campaign diary
+
+![Campaign Diary](screenshots/screenshot_diary.png)
+
+*Markdown session notes with folders, tags and instant search — the DM’s campaign memory.*
+
+### Tavern simulation
+
+![Tavern Simulation](screenshots/screenshot_tavern.png)
+
+*A running tavern: catalog, tenday ledger, valuation and ComfyUI-generated tavern art.*
+
+### Soundboard
+
+![Soundboard](screenshots/screenshot_soundboard.png)
+
+*Resizable soundboard with favorites, loops and oneshots — synced to the table display.*
+
+### Login
+
+![Login](screenshots/screenshot_login.png)
+
+*JWT auth with admin and viewer roles; the viewer gets the player surfaces only.*
+<!-- readme-screenshots:end -->
 
 ## Table of contents
 
@@ -247,6 +291,16 @@ pnpm run dev
 - **Real time:** `python-socketio` / Engine.IO (see `backend/app/routes/websocket.py`)
 - **Auth:** JWT (`python-jose`), password hashing (`passlib` / `bcrypt`)
 - **Assets:** Filesystem storage for maps, scenes, audio, campaign images, and monster data; metadata and users in the database
+
+### Regenerating screenshots
+
+The `screenshots/` images and the README screenshot block are generated, not hand-drawn:
+
+1. Start the local stack (`./run.sh`) and make sure the seeded admin (`admin` / `admin123`) exists.
+2. Install the capture browser once: `cd frontend && pnpm install && pnpm exec playwright install chromium`.
+3. Run `pnpm run screenshots` — the suite renders in the dark theme by default; `--theme=light` for light, `--only=viewer` for a subset, `--no-readme` to skip the README rewrite, `--clean` to remove the demo artifacts.
+
+The script seeds an idempotent "Readme Demo" campaign (generated maps, diary notes, tavern state, a combat scene), captures every shot at 1920×1080, rewrites the `readme-screenshots` block in the Screenshots section, and restores your previous current scene afterwards.
 
 ### Project structure
 

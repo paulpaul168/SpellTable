@@ -16,6 +16,7 @@ from loguru import logger
 from starlette.websockets import WebSocketState
 
 from ..core.auth import verify_token
+from ..models.user import TokenData
 from ..services.scene_service import (
     apply_turn_change,
     load_current_scene,
@@ -29,6 +30,8 @@ router = APIRouter()
 clients: dict[str, WebSocket] = {}
 # Reverse lookup for cleanup
 _client_ids: dict[WebSocket, str] = {}
+# Per-client display metadata (username/role from the JWT)
+client_meta: dict[str, dict[str, str]] = {}
 # Lock for thread-safe operations
 clients_lock = asyncio.Lock()
 # Active screen-share publisher (WebSocket client id)
@@ -86,6 +89,17 @@ def _remove_client_locked(client_id: str) -> None:
     websocket = clients.pop(client_id, None)
     if websocket is not None:
         _client_ids.pop(websocket, None)
+    client_meta.pop(client_id, None)
+
+
+async def _broadcast_presence() -> None:
+    """Send the connected-clients list to everyone (snapshot under the lock)."""
+    async with clients_lock:
+        clients_list = [
+            {"username": meta["username"], "role": meta["role"]}
+            for meta in client_meta.values()
+        ]
+    await _broadcast_to_all_clients({"type": "presence", "clients": clients_list})
 
 
 async def _send_to_client(target_client_id: str, message: dict[str, Any]) -> None:
@@ -258,6 +272,9 @@ async def _handle_websocket_message(
         message_type = message.get("type")
         if message_type == "scene_update":
             await _handle_scene_update(websocket, message)
+        elif message_type == "request_scene_update":
+            # Viewer/table hub asks for the current scene (resize/reconnect resync)
+            await _send_initial_scene(websocket)
         elif message_type == "table_action":
             await _handle_table_action(websocket, message)
         elif message_type == "highlight_marker":
@@ -312,6 +329,9 @@ async def _cleanup_websocket(websocket: WebSocket) -> None:
             {"type": "screen_share_stopped", "fromClientId": client_id}
         )
 
+    if client_id is not None:
+        await _broadcast_presence()
+
     try:
         if websocket.client_state != WebSocketState.DISCONNECTED:
             await websocket.close()
@@ -319,13 +339,19 @@ async def _cleanup_websocket(websocket: WebSocket) -> None:
         pass
 
 
-async def _setup_websocket_connection(websocket: WebSocket) -> str:
+async def _setup_websocket_connection(
+    websocket: WebSocket, token_data: TokenData
+) -> str:
     """Set up a new websocket connection and return its client id."""
     client_id = str(uuid.uuid4())
     await websocket.accept()
     async with clients_lock:
         clients[client_id] = websocket
         _client_ids[websocket] = client_id
+        client_meta[client_id] = {
+            "username": token_data.username or "unknown",
+            "role": token_data.role or "",
+        }
 
     await websocket.send_json(
         {
@@ -345,6 +371,8 @@ async def _setup_websocket_connection(websocket: WebSocket) -> str:
             }
         )
 
+    await _broadcast_presence()
+
     return client_id
 
 
@@ -357,14 +385,15 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     handshake is rejected (HTTP 403) otherwise.
     """
     token = websocket.query_params.get("token")
-    if not token or verify_token(token) is None:
+    token_data = verify_token(token) if token else None
+    if token_data is None:
         logger.warning("WebSocket handshake rejected: missing or invalid token")
         await websocket.close(code=1008)  # policy violation
         return
 
     client_id: str | None = None
     try:
-        client_id = await _setup_websocket_connection(websocket)
+        client_id = await _setup_websocket_connection(websocket, token_data)
 
         while True:
             try:

@@ -31,16 +31,22 @@ export interface CampaignNote {
     created_at: string;
     updated_at: string;
     author_name: string;
+    folder?: string | null;
+    tags?: string[];
 }
 
 export interface CampaignNoteCreate {
     title: string;
     content: string;
+    folder?: string;
+    tags?: string[];
 }
 
 export interface CampaignNoteUpdate {
     title?: string;
     content?: string;
+    folder?: string;
+    tags?: string[];
 }
 
 export interface CampaignImage {
@@ -57,6 +63,9 @@ export interface CampaignImage {
     uploader_name: string;
     url: string;
 }
+
+const parseTags = (value: string): string[] =>
+    [...new Set(value.split(',').map((tag) => tag.trim()).filter(Boolean))];
 
 class CampaignNotesService {
     private static API_BASE_URL = getApiUrl();
@@ -93,8 +102,8 @@ class CampaignNotesService {
         return response.json();
     }
 
-    static async updateCampaignNote(noteId: number, note: CampaignNoteUpdate): Promise<CampaignNote> {
-        const response = await fetch(`${this.API_BASE_URL}/campaigns/notes/${noteId}`, {
+    static async updateCampaignNote(campaignId: number, noteId: number, note: CampaignNoteUpdate): Promise<CampaignNote> {
+        const response = await fetch(`${this.API_BASE_URL}/campaigns/${campaignId}/notes/${noteId}`, {
             method: 'PUT',
             headers: {
                 ...authService.getAuthHeader(),
@@ -110,8 +119,8 @@ class CampaignNotesService {
         return response.json();
     }
 
-    static async deleteCampaignNote(noteId: number): Promise<void> {
-        const response = await fetch(`${this.API_BASE_URL}/campaigns/notes/${noteId}`, {
+    static async deleteCampaignNote(campaignId: number, noteId: number): Promise<void> {
+        const response = await fetch(`${this.API_BASE_URL}/campaigns/${campaignId}/notes/${noteId}`, {
             method: 'DELETE',
             headers: {
                 ...authService.getAuthHeader(),
@@ -205,6 +214,9 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
     const [expandedNotes, setExpandedNotes] = useState<Set<number>>(new Set());
     const [sortOrder, setSortOrder] = useState<'newest' | 'oldest' | 'title'>('newest');
     const [selectedFolder, setSelectedFolder] = useState<string>('all');
+    const [selectedTag, setSelectedTag] = useState<string>('all');
+    const [searchQuery, setSearchQuery] = useState('');
+    const [tagsInput, setTagsInput] = useState('');
     const [fullscreenNote, setFullscreenNote] = useState<CampaignNote | null>(null);
     const { toast } = useToast();
 
@@ -276,7 +288,10 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
     // Note management functions
     const handleCreateNote = async () => {
         try {
-            await CampaignNotesService.createCampaignNote(campaign.id, noteFormData);
+            await CampaignNotesService.createCampaignNote(campaign.id, {
+                ...noteFormData,
+                tags: parseTags(tagsInput),
+            });
             toast({
                 title: "Success",
                 description: "Note created successfully",
@@ -300,9 +315,15 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
             const updateData: CampaignNoteUpdate = {
                 title: noteFormData.title,
                 content: noteFormData.content,
+                folder: noteFormData.folder ?? '',
+                tags: parseTags(tagsInput),
             };
 
-            await CampaignNotesService.updateCampaignNote(editingNote.id, updateData);
+            await CampaignNotesService.updateCampaignNote(
+                campaign.id,
+                editingNote.id,
+                updateData
+            );
             toast({
                 title: "Success",
                 description: "Note updated successfully",
@@ -323,7 +344,7 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
         if (!confirm('Are you sure you want to delete this note?')) return;
 
         try {
-            await CampaignNotesService.deleteCampaignNote(noteId);
+            await CampaignNotesService.deleteCampaignNote(campaign.id, noteId);
             toast({
                 title: "Success",
                 description: "Note deleted successfully",
@@ -384,6 +405,7 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
             title: '',
             content: '',
         });
+        setTagsInput('');
         setEditingNote(null);
     };
 
@@ -402,7 +424,10 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
         setNoteFormData({
             title: note.title,
             content: note.content,
+            folder: note.folder ?? '',
+            tags: note.tags ?? [],
         });
+        setTagsInput((note.tags ?? []).join(', '));
         setIsNoteDialogOpen(true);
     };
 
@@ -447,15 +472,48 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
         return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
     };
 
+    const availableFolders = React.useMemo(() => {
+        const folders = new Set<string>();
+        for (const note of notes) {
+            if (note.folder) {
+                folders.add(note.folder);
+            }
+        }
+        return [...folders].sort((a, b) => a.localeCompare(b));
+    }, [notes]);
+
+    const availableTags = React.useMemo(() => {
+        const tags = new Set<string>();
+        for (const note of notes) {
+            for (const tag of note.tags ?? []) {
+                tags.add(tag);
+            }
+        }
+        return [...tags].sort((a, b) => a.localeCompare(b));
+    }, [notes]);
+
+    const hasActiveFilters =
+        selectedFolder !== 'all' || selectedTag !== 'all' || searchQuery.trim() !== '';
+
     // Helper functions for sorting and filtering
     const sortedAndFilteredNotes = React.useMemo(() => {
-        let filteredNotes = notes;
-
-        // Filter by folder (for now, we'll use 'all' as default)
-        if (selectedFolder !== 'all') {
-            // TODO: Implement folder filtering when backend supports it
-            filteredNotes = notes;
-        }
+        const query = searchQuery.trim().toLowerCase();
+        const filteredNotes = notes.filter((note) => {
+            if (selectedFolder !== 'all' && (note.folder ?? '') !== selectedFolder) {
+                return false;
+            }
+            if (selectedTag !== 'all' && !(note.tags ?? []).includes(selectedTag)) {
+                return false;
+            }
+            if (
+                query &&
+                !note.title.toLowerCase().includes(query) &&
+                !note.content.toLowerCase().includes(query)
+            ) {
+                return false;
+            }
+            return true;
+        });
 
         // Sort notes
         return [...filteredNotes].sort((a, b) => {
@@ -470,7 +528,7 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
                     return 0;
             }
         });
-    }, [notes, sortOrder, selectedFolder]);
+    }, [notes, sortOrder, selectedFolder, selectedTag, searchQuery]);
 
     const toggleNoteExpansion = (noteId: number) => {
         const newExpandedNotes = new Set(expandedNotes);
@@ -531,6 +589,14 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
                                     </Select>
                                 </div>
 
+                                {/* Search */}
+                                <Input
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    placeholder="Search entries..."
+                                    className="w-44 border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                                />
+
                                 {/* Folder filter dropdown */}
                                 <div className="flex items-center space-x-2">
                                     <span className="text-sm text-zinc-600 dark:text-zinc-400">Folder:</span>
@@ -540,7 +606,29 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
                                         </SelectTrigger>
                                         <SelectContent>
                                             <SelectItem value="all">All</SelectItem>
-                                            {/* TODO: Add folders when backend supports them */}
+                                            {availableFolders.map((folder) => (
+                                                <SelectItem key={folder} value={folder}>
+                                                    {folder}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+
+                                {/* Tag filter dropdown */}
+                                <div className="flex items-center space-x-2">
+                                    <span className="text-sm text-zinc-600 dark:text-zinc-400">Tag:</span>
+                                    <Select value={selectedTag} onValueChange={setSelectedTag}>
+                                        <SelectTrigger className="w-32 border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="all">All</SelectItem>
+                                            {availableTags.map((tag) => (
+                                                <SelectItem key={tag} value={tag}>
+                                                    {tag}
+                                                </SelectItem>
+                                            ))}
                                         </SelectContent>
                                     </Select>
                                 </div>
@@ -565,7 +653,9 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
                                     <Card className="bg-white dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700">
                                         <CardContent className="p-8 text-center">
                                             <p className="text-zinc-600 dark:text-zinc-400 mb-4">
-                                                No diary entries yet. Create the first entry to get started!
+                                                {hasActiveFilters
+                                                    ? 'No entries match the current filters.'
+                                                    : 'No diary entries yet. Create the first entry to get started!'}
                                             </p>
                                             <Button
                                                 onClick={openCreateNoteDialog}
@@ -592,7 +682,7 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
                                                             <CardTitle className="text-zinc-900 dark:text-zinc-100 mb-2">
                                                                 {note.title}
                                                             </CardTitle>
-                                                            <div className="flex items-center space-x-2 text-sm text-zinc-500 dark:text-zinc-400">
+                                                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-zinc-500 dark:text-zinc-400">
                                                                 <span>By {note.author_name}</span>
                                                                 <span>•</span>
                                                                 <span>{formatDate(note.created_at)}</span>
@@ -602,6 +692,23 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
                                                                         <span>Edited {formatDate(note.updated_at)}</span>
                                                                     </>
                                                                 )}
+                                                                {note.folder && (
+                                                                    <>
+                                                                        <span>•</span>
+                                                                        <span className="inline-flex items-center gap-1">
+                                                                            <Folder className="h-3 w-3" />
+                                                                            {note.folder}
+                                                                        </span>
+                                                                    </>
+                                                                )}
+                                                                {(note.tags ?? []).map((tag) => (
+                                                                    <span
+                                                                        key={tag}
+                                                                        className="rounded-md bg-zinc-100 dark:bg-zinc-700 px-1.5 py-0.5 text-xs text-zinc-600 dark:text-zinc-300"
+                                                                    >
+                                                                        {tag}
+                                                                    </span>
+                                                                ))}
                                                             </div>
                                                         </div>
                                                     </div>
@@ -811,6 +918,34 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
                                                 className="border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
                                                 placeholder="Enter a title for your entry..."
                                             />
+                                        </div>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                            <div className="space-y-2">
+                                                <Label htmlFor="folder" className="text-zinc-700 dark:text-zinc-300">Folder (optional)</Label>
+                                                <Input
+                                                    id="folder"
+                                                    list="diary-folders"
+                                                    value={noteFormData.folder ?? ''}
+                                                    onChange={(e) => setNoteFormData({ ...noteFormData, folder: e.target.value })}
+                                                    className="border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                                                    placeholder="e.g. Sessions, Lore..."
+                                                />
+                                                <datalist id="diary-folders">
+                                                    {availableFolders.map((folder) => (
+                                                        <option key={folder} value={folder} />
+                                                    ))}
+                                                </datalist>
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label htmlFor="tags" className="text-zinc-700 dark:text-zinc-300">Tags (comma-separated)</Label>
+                                                <Input
+                                                    id="tags"
+                                                    value={tagsInput}
+                                                    onChange={(e) => setTagsInput(e.target.value)}
+                                                    className="border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900"
+                                                    placeholder="e.g. session-12, npcs"
+                                                />
+                                            </div>
                                         </div>
                                         <div className="space-y-2">
                                             <Label htmlFor="content" className="text-zinc-700 dark:text-zinc-300">Content (Markdown)</Label>
@@ -1032,7 +1167,7 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
                                     {/* Note metadata */}
                                     <div className="mb-6 p-4 bg-zinc-50 dark:bg-zinc-900 rounded-lg">
                                         <div className="flex items-center justify-between">
-                                            <div className="flex items-center space-x-4 text-sm text-zinc-500 dark:text-zinc-400">
+                                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-zinc-500 dark:text-zinc-400">
                                                 <span>By {fullscreenNote.author_name}</span>
                                                 <span>•</span>
                                                 <span>{formatDate(fullscreenNote.created_at)}</span>
@@ -1042,6 +1177,20 @@ export function EnhancedCampaignDiary({ campaign, onBack }: EnhancedCampaignDiar
                                                         <span>Edited {formatDate(fullscreenNote.updated_at)}</span>
                                                     </>
                                                 )}
+                                                {fullscreenNote.folder && (
+                                                    <span className="inline-flex items-center gap-1">
+                                                        <Folder className="h-3 w-3" />
+                                                        {fullscreenNote.folder}
+                                                    </span>
+                                                )}
+                                                {(fullscreenNote.tags ?? []).map((tag) => (
+                                                    <span
+                                                        key={tag}
+                                                        className="rounded-md bg-zinc-100 dark:bg-zinc-700 px-1.5 py-0.5 text-xs text-zinc-600 dark:text-zinc-300"
+                                                    >
+                                                        {tag}
+                                                    </span>
+                                                ))}
                                             </div>
                                             {canEditNote(fullscreenNote) && (
                                                 <div className="flex items-center space-x-2">
